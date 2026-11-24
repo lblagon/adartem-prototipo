@@ -16,3 +16,5 @@ const CONFIG = {
 
 // Exposición en el objeto global window para lectura desde js/app.js
 window.CONFIG = CONFIG;
+
+// [CONTROL] Versión MVP adArtem verificada - Arquitectura y navegación validadas (2026-11-24)

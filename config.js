@@ -8,10 +8,10 @@
 
 const CONFIG = {
   // Pega aquí la URL de tu proyecto de Supabase (ejemplo: 'https://xyzcompany.supabase.co')
-  SUPABASE_URL: '',
+  SUPABASE_URL: 'https://wdpuqylvtntkbbphfjxi.supabase.co',
 
   // Pega aquí la clave pública anon de tu proyecto (cadena que empieza por eyJhbGci...)
-  SUPABASE_ANON_KEY: ''
+  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndkcHVxeWx2dG50a2JicGhmanhpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ2NjUyNzgsImV4cCI6MjExMDI0MTI3OH0.YFVkUpfMUm3C99jzAks3d4uMvcmYBFAvBYD9Y7xdaP0'
 };
 
 // Exposición en el objeto global window para lectura desde js/app.js

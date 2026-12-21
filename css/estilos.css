@@ -391,17 +391,37 @@ html, body {
 
 .search-clear-btn {
   position: absolute;
-  right: 12px;
+  right: 10px;
   background: none;
   border: none;
-  padding: 6px;
+  padding: 4px 8px;
+  font-size: 18px;
+  line-height: 1;
   cursor: pointer;
   color: var(--text-muted);
   display: none;
 }
 
+.search-clear-btn:hover {
+  color: #000000;
+}
+
 .search-clear-btn.visible {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chips-scroll-secondary {
+  padding-top: 0;
+  padding-bottom: 4px;
+}
+
+.chip-subtle {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-card);
+  font-size: 12px;
+  padding: 6px 12px;
 }
 
 /* Métricas de Actividad Reciente */
@@ -643,10 +663,154 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+}
+
+.results-meta-bar > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .results-meta-bar strong {
   color: var(--text-main);
+}
+
+/* Panel Compacto de Filtros Combinables */
+.filters-panel {
+  padding: 10px 16px 8px;
+  background-color: var(--bg-app);
+  border-bottom: 1px solid var(--border-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filter-row-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  min-width: 60px;
+  flex-shrink: 0;
+}
+
+.filter-chips-inline {
+  padding: 2px 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-chips-inline .chip {
+  padding: 5px 11px;
+  font-size: 12px;
+}
+
+.filter-row-select {
+  justify-content: space-between;
+}
+
+.filter-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  outline: none;
+  cursor: pointer;
+}
+
+.filter-select:focus {
+  border-color: #000000;
+}
+
+.clear-filters-link {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--badge-red);
+  text-decoration: underline;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.clear-filters-link:hover {
+  opacity: 0.8;
+}
+
+/* Estado vacío (Sin resultados) */
+.empty-results-card {
+  background-color: var(--bg-card);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 28px 20px;
+  text-align: center;
+  margin-top: 4px;
+}
+
+.empty-results-title {
+  font-family: var(--font-serif-hero);
+  font-size: 20px;
+  font-weight: 400;
+  color: #000000;
+  margin-bottom: 6px;
+}
+
+.empty-results-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+  line-height: 1.45;
+}
+
+.empty-results-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.discipline-item-card.active {
+  border-color: #000000;
+  background-color: var(--bg-subtle);
+}
+
+.discipline-card-tag {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--badge-gold);
+  margin-bottom: 2px;
+}
+
+.muted-empty-inline {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 12px 14px;
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-card);
 }
 
 .results-container {

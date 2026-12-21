@@ -76,41 +76,42 @@
               type="text" 
               id="inicio-search-input" 
               class="search-input" 
-              placeholder="Buscar galerías, disciplinas o «Madrid»..." 
-              value="Madrid"
+              placeholder="Buscar galería, disciplina o ciudad..." 
               autocomplete="off"
             >
+            <button type="button" id="inicio-search-clear" class="search-clear-btn" aria-label="Limpiar búsqueda">×</button>
           </div>
         </form>
       </section>
 
-      <!-- Chips de Acceso Rápido -->
-      <nav class="chips-scroll-row" aria-label="Búsquedas rápidas">
-        <button class="chip active chip-search-trigger" data-query="Madrid">Madrid</button>
-        <button class="chip chip-search-trigger" data-query="Pintura de caballete">Pintura de caballete</button>
-        <button class="chip chip-search-trigger" data-query="Escultura">Escultura</button>
-        <button class="chip chip-search-trigger" data-query="Arte textil">Arte textil</button>
-        <button class="chip chip-search-trigger" data-query="Cerámica">Cerámica</button>
+      <!-- Chips de Ciudad y Acceso Rápido por Disciplina (Supabase) -->
+      <nav id="inicio-city-chips" class="chips-scroll-row" aria-label="Filtrar por ciudad">
+        <button class="chip active" data-city="Madrid">Madrid</button>
+        <button class="chip" data-city="Valencia">Valencia</button>
+        <button class="chip" data-city="todas">Todas las ciudades</button>
+      </nav>
+      <nav id="inicio-discipline-chips" class="chips-scroll-row chips-scroll-secondary" aria-label="Filtrar por disciplina">
+        <!-- Renderizado dinámicamente desde public.disciplinas en Supabase -->
       </nav>
 
-      <!-- Actividad Reciente en Madrid -->
+      <!-- Actividad Reciente -->
       <section class="activity-section">
         <div class="section-title-row">
           <h2 class="section-title">Actividad reciente</h2>
-          <span class="section-subtitle">Madrid y alrededores</span>
+          <span id="inicio-ubicacion-subtitulo" class="section-subtitle">Madrid y alrededores</span>
         </div>
         <div class="activity-cards-grid">
           <div class="activity-stat-card">
-            <div class="activity-stat-number" style="color: var(--badge-green);">5</div>
-            <div class="activity-stat-label">compras registradas</div>
+            <div id="inicio-stat-galerias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
+            <div class="activity-stat-label">galerías</div>
           </div>
           <div class="activity-stat-card">
-            <div class="activity-stat-number">6</div>
+            <div id="inicio-stat-espacios" class="activity-stat-number">—</div>
             <div class="activity-stat-label">espacios activos</div>
           </div>
           <div class="activity-stat-card">
-            <div class="activity-stat-number" style="color: var(--badge-green);">2</div>
-            <div class="activity-stat-label">adquisiciones esta semana</div>
+            <div id="inicio-stat-convocatorias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
+            <div class="activity-stat-label">convocatorias abiertas</div>
           </div>
         </div>
       </section>
@@ -118,8 +119,8 @@
       <!-- Oportunidades Cerca de Ti -->
       <section class="opportunities-section">
         <div class="section-title-row">
-          <h2 class="section-title">Oportunidades cerca de ti</h2>
-          <a href="#resultados?q=Madrid&tab=todos" class="section-subtitle" style="font-weight: 600; color: #000000; text-decoration: none;">Ver todos (6) →</a>
+          <h2 id="inicio-oportunidades-titulo" class="section-title">Oportunidades cerca de ti</h2>
+          <a id="inicio-ver-todos-link" href="#resultados?city=Madrid&tab=todos" class="section-subtitle" style="font-weight: 600; color: #000000; text-decoration: none;">Ver todos →</a>
         </div>
         <div id="inicio-oportunidades-lista" class="spaces-cards-list">
           <!-- Tarjetas renderizadas dinámicamente con JavaScript -->
@@ -152,9 +153,10 @@
                 type="text" 
                 id="resultados-search-input" 
                 class="search-input" 
-                placeholder="Buscar galerías o disciplinas..." 
-                value="Madrid"
+                placeholder="Buscar galería, disciplina o ciudad..." 
+                autocomplete="off"
               >
+              <button type="button" id="resultados-search-clear" class="search-clear-btn" aria-label="Limpiar búsqueda">×</button>
             </div>
           </form>
         </div>
@@ -171,6 +173,34 @@
         <button class="filter-tab" data-tab="convocatorias">Convocatorias</button>
       </nav>
 
+      <!-- Panel Compacto de Filtros Combinables (Ciudad, Disciplina y Tipo) -->
+      <section class="filters-panel" aria-label="Filtros avanzados">
+        <div class="filter-row">
+          <span class="filter-row-label">Ciudad</span>
+          <div id="resultados-city-chips" class="chips-scroll-row filter-chips-inline">
+            <!-- Renderizado dinámicamente desde Supabase -->
+          </div>
+        </div>
+        <div class="filter-row">
+          <span class="filter-row-label">Disciplina</span>
+          <div id="resultados-discipline-chips" class="chips-scroll-row filter-chips-inline">
+            <!-- Renderizado dinámicamente desde public.disciplinas -->
+          </div>
+        </div>
+        <div class="filter-row filter-row-select">
+          <label for="resultados-tipo-select" class="filter-row-label">Tipo</label>
+          <select id="resultados-tipo-select" class="filter-select" aria-label="Filtrar por tipo de oportunidad">
+            <option value="todos">Todas las oportunidades</option>
+            <option value="galeria">Solo galerías</option>
+            <option value="espacio-cultural">Espacios culturales</option>
+            <option value="convocatoria">Con convocatoria abierta</option>
+          </select>
+          <button type="button" id="btn-limpiar-filtros" class="clear-filters-link" style="display: none;">
+            Limpiar filtros
+          </button>
+        </div>
+      </section>
+
       <!-- Metadatos de Resultados -->
       <section class="results-meta-bar">
         <span id="resultados-contador-texto">Cargando espacios...</span>
@@ -183,12 +213,12 @@
 
       <!-- Bloque de Cierre de Resultados (Matching Figma 181:240) -->
       <section class="results-closing-block">
-        <h3>Has explorado todos los espacios en Madrid</h3>
-        <p>Descubre más oportunidades para presentar tu obra y recibir asesoramiento.</p>
+        <h3 id="resultados-closing-title">Has explorado todos los espacios</h3>
+        <p id="resultados-closing-desc">Descubre más oportunidades para presentar tu obra y recibir asesoramiento.</p>
         <div class="closing-actions-stack">
           <button id="btn-cierre-convocatorias" class="btn btn-secondary">Ver convocatorias abiertas</button>
           <button id="btn-cierre-disciplinas" class="btn btn-secondary">Explorar por disciplinas</button>
-          <button id="btn-cierre-alertas" class="btn btn-primary">Activar alertas para Madrid</button>
+          <button id="btn-cierre-alertas" class="btn btn-primary">Activar alertas</button>
         </div>
       </section>
 
@@ -203,7 +233,7 @@
       <section class="gallery-cover-hero">
         <img id="ficha-cover-img" src="" alt="Portada de la galería">
         <div class="gallery-cover-floating-nav">
-          <button class="floating-circle-btn" onclick="navegarA('#resultados?q=Madrid&tab=' + AppState.activeTab);" aria-label="Volver a Resultados">
+          <button id="ficha-back-btn" class="floating-circle-btn" onclick="volverAResultados();" aria-label="Volver a Resultados">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="19" y1="12" x2="5" y2="12"></line>
               <polyline points="12 19 5 12 12 5"></polyline>
@@ -316,6 +346,9 @@
             Ver convocatoria y bases completas
           </button>
         </div>
+        <p id="ficha-sin-convocatoria" class="muted-empty-inline" style="display: none;">
+          Actualmente no hay convocatorias abiertas registradas para este espacio.
+        </p>
       </section>
 
       <!-- Sección: Actividad reciente -->
@@ -328,7 +361,7 @@
 
       <!-- Sección: Espacios similares -->
       <section class="gallery-detail-section" style="margin-bottom: 30px;">
-        <h2 class="detail-section-title">Galerías similares en Madrid</h2>
+        <h2 id="ficha-similares-titulo" class="detail-section-title">Galerías similares</h2>
         <div id="ficha-similares-row" class="similar-spaces-row">
           <!-- Tarjetas similares -->
         </div>

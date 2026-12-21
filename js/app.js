@@ -6,17 +6,28 @@
 
 // Estado global de la aplicación
 const AppState = {
-  espacios: [],                    // Datos de espacios (Inicio y Ficha)
-  espaciosResultados: [],          // Datos exclusivos para la pantalla Resultados
+  espacios: [],                    // Catálogo deduplicado cargado desde Supabase
+  espaciosResultados: [],          // Mismo catálogo vivo de Supabase para Resultados
+  disciplinasCatalogo: [],         // Catálogo real de public.disciplinas en Supabase
   origenResultados: 'pendiente',   // 'supabase' | 'respaldo'
   currentScreen: 'inicio',
-  searchQuery: 'Madrid',
-  activeTab: 'todos',
+  selectedCity: 'Madrid',          // 'Madrid' | 'Valencia' | 'todas'
+  selectedDiscipline: '',          // '' = Todas | slug o nombre de disciplina
+  selectedOpportunityType: 'todos',// 'todos' | 'galeria' | 'espacio-cultural' | 'convocatoria'
+  searchQuery: '',                 // Búsqueda de texto libre
+  activeTab: 'todos',              // 'todos' | 'galerias' | 'disciplinas' | 'convocatorias'
   selectedSpaceId: 'galeria-umbral',
   favoritos: new Set(JSON.parse(localStorage.getItem('adartem_favoritos') || '["galeria-umbral"]')),
   siguiendo: new Set(JSON.parse(localStorage.getItem('adartem_siguiendo') || '[]')),
-  alertasMadrid: false
+  alertasPorCiudad: {}
 };
+
+// Catálogo mínimo de respaldo por si falla la carga de public.disciplinas
+const DISCIPLINAS_FALLBACK = [
+  { id: 'd1111111-1111-1111-1111-111111111111', nombre: 'Escultura contemporánea', slug: 'escultura-contemporanea' },
+  { id: 'd2222222-2222-2222-2222-222222222222', nombre: 'Ilustración y gráfica', slug: 'ilustracion-grafica' },
+  { id: 'd3333333-3333-3333-3333-333333333333', nombre: 'Pintura de caballete', slug: 'pintura-caballete' }
+];
 
 // Datos de reserva integrados (garantiza funcionamiento en protocolo file:/// si fetch es bloqueado por CORS local)
 const ESPACIOS_FALLBACK = [
@@ -367,62 +378,352 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 /**
- * Carga los datos base para Inicio y Ficha desde datos/espacios.json
+ * Utilidades de normalización y filtrado compartido (Inicio + Resultados + Ficha)
+ */
+function normalizarTexto(valor) {
+  return String(valor || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function escaparHTML(texto) {
+  return String(texto || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function esGaleriaEspacio(espacio) {
+  const tipoNorm = normalizarTexto(espacio.tipo);
+  const subtipoNorm = normalizarTexto(espacio.subtipo);
+  return tipoNorm.includes('galer') || subtipoNorm.includes('galer');
+}
+
+function deduplicarEspacios(lista) {
+  const vistos = new Set();
+  const resultado = [];
+  (lista || []).forEach(espacio => {
+    const clave = normalizarTexto(espacio.slug || espacio.id || `${espacio.nombre}-${espacio.ciudad}`);
+    if (!clave || vistos.has(clave)) return;
+    vistos.add(clave);
+    resultado.push(espacio);
+  });
+  return resultado;
+}
+
+function obtenerCiudadesDisponibles(lista) {
+  const base = lista || (AppState.espaciosResultados.length ? AppState.espaciosResultados : AppState.espacios);
+  const mapa = new Map();
+  base.forEach(e => {
+    if (!e.ciudad) return;
+    const norm = normalizarTexto(e.ciudad);
+    if (!mapa.has(norm)) mapa.set(norm, e.ciudad.trim());
+  });
+  return [...mapa.values()].sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+function obtenerCatalogoDisciplinas() {
+  return (AppState.disciplinasCatalogo && AppState.disciplinasCatalogo.length)
+    ? AppState.disciplinasCatalogo
+    : DISCIPLINAS_FALLBACK;
+}
+
+function obtenerEtiquetaDisciplina(filtro) {
+  if (!filtro) return '';
+  const norm = normalizarTexto(filtro);
+  const item = obtenerCatalogoDisciplinas().find(d =>
+    normalizarTexto(d.slug) === norm || normalizarTexto(d.nombre) === norm
+  );
+  return item ? item.nombre : filtro;
+}
+
+function tokensDisciplina(valor) {
+  const norm = normalizarTexto(valor);
+  if (!norm) return [];
+  if (norm.includes('escultur')) return ['escultur'];
+  if (norm.includes('pintur')) return ['pintur'];
+  if (norm.includes('ilustra') || norm.includes('grafic')) return ['ilustra', 'grafic'];
+  if (norm.includes('ceramic')) return ['ceramic'];
+  if (norm.includes('textil')) return ['textil'];
+  return [norm];
+}
+
+function coincideDisciplina(espacio, filtroDisciplina) {
+  if (!filtroDisciplina) return true;
+  const filtroNorm = normalizarTexto(filtroDisciplina);
+  const catalogoItem = obtenerCatalogoDisciplinas().find(d =>
+    normalizarTexto(d.slug) === filtroNorm || normalizarTexto(d.nombre) === filtroNorm
+  );
+  const etiquetaFiltro = catalogoItem ? catalogoItem.nombre : filtroDisciplina;
+  const etiquetaNorm = normalizarTexto(etiquetaFiltro);
+  const tokens = tokensDisciplina(etiquetaFiltro);
+
+  const listaDisciplinas = Array.isArray(espacio.disciplinas) ? espacio.disciplinas : [];
+  return listaDisciplinas.some(d => {
+    const dNorm = normalizarTexto(d);
+    if (dNorm === etiquetaNorm || dNorm === filtroNorm) return true;
+    if (dNorm.includes(etiquetaNorm) || etiquetaNorm.includes(dNorm)) return true;
+    return tokens.some(tok => dNorm.includes(tok));
+  });
+}
+
+function coincideTipoOportunidad(espacio, tipo) {
+  if (!tipo || tipo === 'todos') return true;
+  if (tipo === 'galeria') return esGaleriaEspacio(espacio);
+  if (tipo === 'espacio-cultural') return !esGaleriaEspacio(espacio);
+  if (tipo === 'convocatoria') return Boolean(espacio.convocatoria);
+  return true;
+}
+
+function coincideTextoBusqueda(espacio, consulta) {
+  const q = normalizarTexto(consulta);
+  if (!q) return true;
+  const terminos = q.split(/\s+/).filter(Boolean);
+  const campos = [
+    espacio.nombre,
+    espacio.ciudad,
+    espacio.zona,
+    espacio.direccion,
+    espacio.tipo,
+    espacio.subtipo,
+    espacio.estado,
+    espacio.descripcion,
+    ...(Array.isArray(espacio.disciplinas) ? espacio.disciplinas : []),
+    espacio.convocatoria ? espacio.convocatoria.titulo : '',
+    espacio.convocatoria ? espacio.convocatoria.descripcion : ''
+  ].map(normalizarTexto).join(' ');
+
+  return terminos.every(t => campos.includes(t));
+}
+
+function extraerCiudadDeConsulta(consulta) {
+  const qNorm = normalizarTexto(consulta);
+  if (!qNorm) return { ciudad: null, resto: '' };
+
+  if (qNorm === 'todas' || qNorm === 'todas las ciudades') {
+    return { ciudad: 'todas', resto: '' };
+  }
+
+  const ciudades = obtenerCiudadesDisponibles();
+  for (const ciudad of ciudades) {
+    const cNorm = normalizarTexto(ciudad);
+    const regex = new RegExp(`(^|\\s)${cNorm}(\\s|$)`, 'i');
+    if (regex.test(qNorm)) {
+      const resto = qNorm.replace(regex, ' ').replace(/\s+/g, ' ').trim();
+      return { ciudad, resto };
+    }
+  }
+  return { ciudad: null, resto: (consulta || '').trim() };
+}
+
+function obtenerFuenteEspacios() {
+  if (AppState.espaciosResultados && AppState.espaciosResultados.length) {
+    return AppState.espaciosResultados;
+  }
+  return AppState.espacios || [];
+}
+
+function obtenerEspaciosFiltrados(opciones = {}) {
+  const fuente = deduplicarEspacios(opciones.fuente || obtenerFuenteEspacios());
+  const city = opciones.city !== undefined ? opciones.city : AppState.selectedCity;
+  const disc = opciones.discipline !== undefined ? opciones.discipline : AppState.selectedDiscipline;
+  const tipo = opciones.tipo !== undefined ? opciones.tipo : AppState.selectedOpportunityType;
+  const q = opciones.query !== undefined ? opciones.query : AppState.searchQuery;
+
+  const cityNorm = normalizarTexto(city);
+  return fuente.filter(espacio => {
+    if (cityNorm && cityNorm !== 'todas' && normalizarTexto(espacio.ciudad) !== cityNorm) {
+      return false;
+    }
+    if (!coincideDisciplina(espacio, disc)) return false;
+    if (!coincideTipoOportunidad(espacio, tipo)) return false;
+    if (!coincideTextoBusqueda(espacio, q)) return false;
+    return true;
+  });
+}
+
+function tieneFiltrosActivos() {
+  return Boolean(
+    (AppState.searchQuery && AppState.searchQuery.trim()) ||
+    AppState.selectedDiscipline ||
+    (AppState.selectedOpportunityType && AppState.selectedOpportunityType !== 'todos') ||
+    (AppState.selectedCity && normalizarTexto(AppState.selectedCity) === 'todas')
+  );
+}
+
+function construirHashResultados(overrides = {}) {
+  const params = new URLSearchParams();
+  const city = overrides.city !== undefined ? overrides.city : AppState.selectedCity;
+  const q = overrides.q !== undefined ? overrides.q : AppState.searchQuery;
+  const disc = overrides.disc !== undefined ? overrides.disc : AppState.selectedDiscipline;
+  const tipo = overrides.tipo !== undefined ? overrides.tipo : AppState.selectedOpportunityType;
+  const tab = overrides.tab !== undefined ? overrides.tab : AppState.activeTab;
+
+  if (city) params.set('city', city);
+  if (q && q.trim()) params.set('q', q.trim());
+  if (disc) params.set('disc', disc);
+  if (tipo && tipo !== 'todos') params.set('tipo', tipo);
+  if (tab) params.set('tab', tab);
+  return `#resultados?${params.toString()}`;
+}
+
+function volverAResultados() {
+  navegarA(construirHashResultados());
+}
+
+function limpiarFiltrosResultados() {
+  AppState.searchQuery = '';
+  AppState.selectedDiscipline = '';
+  AppState.selectedOpportunityType = 'todos';
+  AppState.activeTab = 'todos';
+  const inputRes = document.getElementById('resultados-search-input');
+  if (inputRes) inputRes.value = '';
+  const inputIni = document.getElementById('inicio-search-input');
+  if (inputIni) inputIni.value = '';
+  navegarA(construirHashResultados());
+}
+
+function formatearPlazoConvocatoria(fechaCierre) {
+  if (!fechaCierre) return { plazo: 'Convocatoria abierta', plazoTipo: 'abierto' };
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const cierre = new Date(`${fechaCierre}T00:00:00`);
+  if (Number.isNaN(cierre.getTime())) return { plazo: 'Convocatoria abierta', plazoTipo: 'abierto' };
+  const dias = Math.ceil((cierre - hoy) / (1000 * 60 * 60 * 24));
+  if (dias < 0) return { plazo: `Cerró el ${fechaCierre}`, plazoTipo: 'abierto' };
+  if (dias === 0) return { plazo: 'Cierra hoy', plazoTipo: 'urgente' };
+  return { plazo: `Cierra en ${dias} días`, plazoTipo: dias <= 12 ? 'urgente' : 'abierto' };
+}
+
+/**
+ * Carga los datos base para Inicio y Ficha desde Supabase (con fallback a datos/espacios.json)
  */
 async function cargarDatos() {
   try {
-    const respuesta = await fetch('datos/espacios.json');
-    if (!respuesta.ok) throw new Error('Error de red al cargar JSON');
-    AppState.espacios = await respuesta.json();
-  } catch (error) {
-    console.warn('[adArtem] Uso de datos fallback debido a restricciones locales o CORS:', error.message);
-    AppState.espacios = ESPACIOS_FALLBACK;
+    const datosSupabase = await obtenerEspaciosSupabase();
+    AppState.espacios = datosSupabase;
+    AppState.espaciosResultados = datosSupabase;
+    AppState.origenResultados = 'supabase';
+    console.info(`[adArtem] Datos globales cargados desde Supabase (${datosSupabase.length} espacios, ${AppState.disciplinasCatalogo.length} disciplinas)`);
+  } catch (errorSupabase) {
+    console.warn('[adArtem] Supabase no disponible en inicio, usando respaldo local:', errorSupabase.message);
+    AppState.disciplinasCatalogo = DISCIPLINAS_FALLBACK;
+    try {
+      const respuesta = await fetch('datos/espacios.json');
+      if (!respuesta.ok) throw new Error('Error de red al cargar JSON');
+      const localData = deduplicarEspacios(await respuesta.json());
+      AppState.espacios = localData;
+      AppState.espaciosResultados = localData;
+    } catch (error) {
+      console.warn('[adArtem] Uso de datos fallback debido a restricciones locales o CORS:', error.message);
+      const fb = deduplicarEspacios(ESPACIOS_FALLBACK);
+      AppState.espacios = fb;
+      AppState.espaciosResultados = fb;
+    }
+    AppState.origenResultados = 'respaldo';
   }
 }
 
 /**
- * Consulta la tabla 'espacios' de Supabase vía API REST (PostgREST)
- * utilizando la URL y la clave pública (anon key) leídas desde config.js.
- * NO incluye claves en el código ni modifica datos.
+ * Consulta las tablas públicas de Supabase vía API REST (PostgREST):
+ * - espacios (catálogo principal)
+ * - disciplinas (catálogo oficial de disciplinas)
+ * - espacios_disciplinas (relaciones N:M para registros normalizados como Valencia)
+ * - convocatorias (convocatorias normalizadas asociadas a espacio_id)
  */
 async function obtenerEspaciosSupabase() {
   const config = window.CONFIG || window.SUPABASE_CONFIG || {};
   const url = (config.SUPABASE_URL || config.url || '').trim().replace(/\/+$/, '');
   const key = (config.SUPABASE_ANON_KEY || config.anonKey || '').trim();
 
-  // Si no hay configuración válida, lanzar error para activar el respaldo
   if (!url || !key) {
     throw new Error('Configuración de Supabase no definida o incompleta en config.js');
   }
 
-  // Petición REST segura de solo lectura a la tabla 'espacios'
-  const endpoint = `${url}/rest/v1/espacios?select=*`;
-  const response = await fetch(endpoint, {
-    method: 'GET',
-    headers: {
-      'apikey': key,
-      'Authorization': `Bearer ${key}`,
-      'Content-Type': 'application/json'
+  const headers = {
+    'apikey': key,
+    'Authorization': `Bearer ${key}`,
+    'Content-Type': 'application/json'
+  };
+
+  const fetchTabla = async (tabla, obligatorio = false) => {
+    const resp = await fetch(`${url}/rest/v1/${tabla}?select=*`, { method: 'GET', headers });
+    if (!resp.ok) {
+      if (obligatorio) {
+        throw new Error(`Respuesta HTTP ${resp.status} de Supabase (${tabla}): ${resp.statusText}`);
+      }
+      console.warn(`[adArtem] No se pudo leer ${tabla} (HTTP ${resp.status})`);
+      return [];
     }
-  });
+    const json = await resp.json();
+    return Array.isArray(json) ? json : [];
+  };
 
-  if (!response.ok) {
-    throw new Error(`Respuesta HTTP ${response.status} de Supabase: ${response.statusText}`);
-  }
+  const [filasEspacios, filasDisciplinas, filasPuente, filasConvocatorias] = await Promise.all([
+    fetchTabla('espacios', true),
+    fetchTabla('disciplinas', false),
+    fetchTabla('espacios_disciplinas', false),
+    fetchTabla('convocatorias', false)
+  ]);
 
-  const filas = await response.json();
-  if (!Array.isArray(filas) || filas.length === 0) {
+  if (filasEspacios.length === 0) {
     throw new Error('La tabla espacios de Supabase no devolvió registros');
   }
 
-  // Normalizar las filas de Supabase para integrarlas con el diseño de las tarjetas
-  return filas.map((fila, idx) => normalizarEspacioSupabase(fila, idx));
+  if (filasDisciplinas.length > 0) {
+    AppState.disciplinasCatalogo = filasDisciplinas;
+  } else {
+    AppState.disciplinasCatalogo = DISCIPLINAS_FALLBACK;
+  }
+
+  // Indexar disciplinas por id y relaciones N:M por espacio_id
+  const disciplinaPorId = new Map(AppState.disciplinasCatalogo.map(d => [d.id, d.nombre]));
+  const disciplinasPorEspacio = new Map();
+  filasPuente.forEach(rel => {
+    const nombreDisc = disciplinaPorId.get(rel.disciplina_id);
+    if (!nombreDisc) return;
+    if (!disciplinasPorEspacio.has(rel.espacio_id)) {
+      disciplinasPorEspacio.set(rel.espacio_id, []);
+    }
+    disciplinasPorEspacio.get(rel.espacio_id).push(nombreDisc);
+  });
+
+  // Indexar convocatorias abiertas por espacio_id
+  const convocatoriaPorEspacio = new Map();
+  filasConvocatorias.forEach(conv => {
+    if (!conv || conv.estado === 'cerrada') return;
+    if (!convocatoriaPorEspacio.has(conv.espacio_id)) {
+      const { plazo, plazoTipo } = formatearPlazoConvocatoria(conv.fecha_cierre);
+      convocatoriaPorEspacio.set(conv.espacio_id, {
+        titulo: conv.titulo,
+        plazo,
+        plazoTipo,
+        descripcion: conv.descripcion || ''
+      });
+    }
+  });
+
+  const normalizados = filasEspacios.map((fila, idx) =>
+    normalizarEspacioSupabase(
+      fila,
+      idx,
+      disciplinasPorEspacio.get(fila.id) || [],
+      convocatoriaPorEspacio.get(fila.id) || null
+    )
+  );
+
+  return deduplicarEspacios(normalizados);
 }
 
 /**
  * Normaliza y enriquece una fila proveniente de la tabla 'espacios' de Supabase
+ * respetando sus disciplinas y convocatorias reales (JSONB o tablas relacionadas).
  */
-function normalizarEspacioSupabase(fila, idx) {
+function normalizarEspacioSupabase(fila, idx, disciplinasRel = [], convocatoriaRel = null) {
   const imagenes = [
     'img/galeria-umbral.svg',
     'img/espacio-croma.svg',
@@ -432,27 +733,42 @@ function normalizarEspacioSupabase(fila, idx) {
     'img/taller-materia.svg'
   ];
 
-  const idStr = fila.id ? String(fila.id) : `supabase-espacio-${idx}`;
+  // Priorizar fila.slug para garantizar compatibilidad con identificadores semánticos y favoritos
+  const idStr = fila.slug || (fila.id ? String(fila.id) : `supabase-espacio-${idx}`);
   const nombre = fila.nombre || `Espacio ${idx + 1}`;
   const ciudad = fila.ciudad || 'Madrid';
   const direccion = fila.direccion || `${ciudad}, España`;
-  const zona = direccion.includes(',') ? direccion.split(',')[1].trim() : ciudad;
+  const zona = fila.zona || (direccion.includes(',') ? direccion.split(',').slice(-1)[0].trim() : ciudad);
   const esGaleria = (fila.tipo_espacio && fila.tipo_espacio.toLowerCase().includes('galer')) || false;
-  const tipo = esGaleria ? 'Galería' : (fila.tipo_espacio || 'Espacio cultural');
+  const tipo = fila.tipo || (esGaleria ? 'Galería' : (fila.tipo_espacio || 'Espacio cultural'));
+
+  // Usar disciplinas JSONB si existen; si no, las relaciones reales de espacios_disciplinas (nunca inventar)
+  const disciplinasReales = Array.isArray(fila.disciplinas) && fila.disciplinas.length > 0
+    ? fila.disciplinas
+    : disciplinasRel;
+
+  // Usar convocatoria JSONB si existe; si no, la de la tabla convocatorias (si existe)
+  const convocatoriaReal = fila.convocatoria || convocatoriaRel || null;
 
   return {
     id: idStr,
+    uuid: fila.id || null,
+    slug: fila.slug || idStr,
     nombre: nombre,
     ciudad: ciudad,
     zona: zona,
     direccion: direccion,
     distancia: fila.distancia || `${(0.8 + (idx * 0.4)).toFixed(1).replace('.', ',')} km`,
     tipo: tipo,
-    subtipo: fila.tipo_espacio || 'Arte contemporáneo',
-    artistasRepresentados: fila.artistasRepresentados || fila.artistas_representados || (8 + (idx * 2)),
-    estado: fila.estado || (idx % 2 === 0 ? 'Recibe nuevas propuestas' : 'Convocatoria abierta'),
-    estadoTipo: fila.estadoTipo || (idx % 2 === 0 ? 'abierto' : 'urgente'),
-    tiempoCierre: fila.tiempoCierre || (idx % 2 === 1 ? 'Cierra en 10 días' : null),
+    subtipo: fila.subtipo || fila.tipo_espacio || 'Arte contemporáneo',
+    artistasRepresentados: fila.artistas_representados !== undefined && fila.artistas_representados !== null
+      ? fila.artistas_representados
+      : (fila.artistasRepresentados !== undefined ? fila.artistasRepresentados : 8),
+    estado: fila.estado || (convocatoriaReal ? 'Convocatoria abierta' : 'Recibe nuevas propuestas'),
+    estadoTipo: fila.estado_tipo || fila.estadoTipo || (convocatoriaReal && convocatoriaReal.plazoTipo === 'urgente' ? 'urgente' : 'abierto'),
+    tiempoCierre: fila.tiempo_cierre !== undefined && fila.tiempo_cierre !== ''
+      ? fila.tiempo_cierre
+      : (fila.tiempoCierre || null),
     descripcion: fila.descripcion || 'Espacio expositivo y de difusión artística registrado en Supabase.',
     web_url: fila.web_url || '',
     imagen: fila.imagen || imagenes[idx % imagenes.length],
@@ -476,31 +792,25 @@ function normalizarEspacioSupabase(fila, idx) {
       'Biografía breve (máximo 250 palabras)',
       'Statement artístico actualizado'
     ],
-    documentacionRecomendada: fila.documentacionRecomendada || 'Currículum artístico con formación y registro fotográfico en alta resolución.',
-    disciplinas: fila.disciplinas || ['Pintura de caballete', 'Escultura contemporánea', 'Ilustración y gráfica', 'Arte textil'],
-    convocatoria: fila.convocatoria || {
-      titulo: `Convocatoria Abierta · ${nombre}`,
-      plazo: 'Cierra en 14 días',
-      plazoTipo: 'abierto',
-      descripcion: 'Recepción de propuestas inéditas y proyectos de obra para próxima exhibición.'
-    },
-    actividadReciente: fila.actividadReciente || [
+    documentacionRecomendada: fila.documentacion_recomendada || fila.documentacionRecomendada || 'Currículum artístico con formación y registro fotográfico en alta resolución.',
+    disciplinas: disciplinasReales,
+    convocatoria: convocatoriaReal,
+    actividadReciente: fila.actividad_reciente || fila.actividadReciente || [
       'Exposición colectiva organizada este semestre',
-      'Nueva convocatoria curatorial publicada'
+      'Espacio verificado en el directorio de adArtem'
     ],
-    similares: fila.similares || [],
+    similares: Array.isArray(fila.similares) ? fila.similares : [],
     origen: 'supabase'
   };
 }
 
 /**
- * Carga de datos exclusiva para la Pantalla Resultados:
- * 1. Intenta leer de Supabase (URL y anon key desde config.js).
- * 2. Si falla la conexión o falta config, usa datos/espacios.json como respaldo.
+ * Carga de datos exclusiva para la Pantalla Resultados desde Supabase (con respaldo).
  */
 async function cargarEspaciosParaResultados() {
   try {
     const datosSupabase = await obtenerEspaciosSupabase();
+    AppState.espacios = datosSupabase;
     AppState.espaciosResultados = datosSupabase;
     AppState.origenResultados = 'supabase';
     console.info(`[adArtem] Pantalla Resultados: Conectado a Supabase (${datosSupabase.length} espacios leídos)`);
@@ -509,13 +819,13 @@ async function cargarEspaciosParaResultados() {
     if (!AppState.espacios || AppState.espacios.length === 0) {
       await cargarDatos();
     }
-    AppState.espaciosResultados = AppState.espacios.length ? AppState.espacios : ESPACIOS_FALLBACK;
+    AppState.espaciosResultados = deduplicarEspacios(AppState.espacios.length ? AppState.espacios : ESPACIOS_FALLBACK);
     AppState.origenResultados = 'respaldo';
   }
 }
 
 /**
- * Enrutamiento basado en Hash para navegación fluida
+ * Enrutamiento basado en Hash para navegación fluida y persistencia de filtros
  */
 async function procesarRutaHash() {
   const hash = window.location.hash || '#inicio';
@@ -524,27 +834,59 @@ async function procesarRutaHash() {
 
   if (ruta === 'resultados') {
     AppState.currentScreen = 'resultados';
-    if (params.has('q')) AppState.searchQuery = params.get('q');
-    if (params.has('tab')) AppState.activeTab = params.get('tab');
+    if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
+    if (params.has('q')) {
+      const qParam = params.get('q') || '';
+      // Compatibilidad con enlaces antiguos tipo #resultados?q=Valencia sin parámetro city
+      if (!params.has('city') && qParam) {
+        const { ciudad, resto } = extraerCiudadDeConsulta(qParam);
+        if (ciudad) {
+          AppState.selectedCity = ciudad;
+          AppState.searchQuery = resto;
+        } else {
+          AppState.searchQuery = qParam;
+        }
+      } else {
+        AppState.searchQuery = qParam;
+      }
+    } else if (paramsStr && params.has('city')) {
+      AppState.searchQuery = '';
+    }
+    if (params.has('disc')) {
+      AppState.selectedDiscipline = params.get('disc') || '';
+    } else if (paramsStr) {
+      AppState.selectedDiscipline = '';
+    }
+    if (params.has('tipo')) {
+      AppState.selectedOpportunityType = params.get('tipo') || 'todos';
+    } else if (paramsStr) {
+      AppState.selectedOpportunityType = 'todos';
+    }
+    if (params.has('tab')) AppState.activeTab = params.get('tab') || 'todos';
+
     mostrarPantalla('screen-resultados');
     await renderizarPantallaResultados();
   } else if (ruta === 'ficha') {
     AppState.currentScreen = 'ficha';
-    const id = params.get('id') || 'galeria-umbral';
+    const id = params.get('id') || AppState.selectedSpaceId || 'galeria-umbral';
     AppState.selectedSpaceId = id;
     mostrarPantalla('screen-ficha');
     renderizarPantallaFicha(id);
   } else {
     AppState.currentScreen = 'inicio';
+    if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
     mostrarPantalla('screen-inicio');
     renderizarPantallaInicio();
   }
 
-  // Scroll arriba en cada cambio de vista
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function navegarA(hash) {
+  if (window.location.hash === hash) {
+    procesarRutaHash();
+    return;
+  }
   window.location.hash = hash;
 }
 
@@ -556,42 +898,161 @@ function mostrarPantalla(idPantalla) {
   if (objetivo) objetivo.classList.add('active');
 }
 
+function renderizarChipsCiudad(contenedor, onClickCiudad) {
+  if (!contenedor) return;
+  const ciudades = obtenerCiudadesDisponibles();
+  const cityNorm = normalizarTexto(AppState.selectedCity);
+  const opciones = [
+    ...ciudades.map(c => ({ value: c, label: c })),
+    { value: 'todas', label: 'Todas' }
+  ];
+  contenedor.innerHTML = opciones.map(op => {
+    const activo = normalizarTexto(op.value) === cityNorm;
+    return `<button type="button" class="chip ${activo ? 'active' : ''}" data-city="${escaparHTML(op.value)}">${escaparHTML(op.label)}</button>`;
+  }).join('');
+
+  contenedor.querySelectorAll('[data-city]').forEach(btn => {
+    btn.addEventListener('click', () => onClickCiudad(btn.getAttribute('data-city')));
+  });
+}
+
+function renderizarChipsDisciplina(contenedor, incluirTodas, onClickDisciplina, claseExtra = '') {
+  if (!contenedor) return;
+  const catalogo = obtenerCatalogoDisciplinas();
+  const discNorm = normalizarTexto(AppState.selectedDiscipline);
+  const items = incluirTodas
+    ? [{ slug: '', nombre: 'Todas' }, ...catalogo]
+    : catalogo;
+
+  contenedor.innerHTML = items.map(d => {
+    const activo = (!d.slug && !discNorm) ||
+      (d.slug && (normalizarTexto(d.slug) === discNorm || normalizarTexto(d.nombre) === discNorm));
+    return `<button type="button" class="chip ${claseExtra} ${activo ? 'active' : ''}" data-disc="${escaparHTML(d.slug)}">${escaparHTML(d.nombre)}</button>`;
+  }).join('');
+
+  contenedor.querySelectorAll('[data-disc]').forEach(btn => {
+    btn.addEventListener('click', () => onClickDisciplina(btn.getAttribute('data-disc')));
+  });
+}
+
 /**
- * Renderizado de Pantalla 1: INICIO (Mantiene lectura local original)
+ * Renderizado de Pantalla 1: INICIO (mismos criterios de ciudad y filtros que Resultados)
  */
 function renderizarPantallaInicio() {
-  const contenedorOportunidades = document.getElementById('inicio-oportunidades-lista');
-  if (!contenedorOportunidades || !AppState.espacios.length) return;
+  const inputInicio = document.getElementById('inicio-search-input');
+  const clearInicio = document.getElementById('inicio-search-clear');
+  if (inputInicio && document.activeElement !== inputInicio) {
+    inputInicio.value = AppState.searchQuery;
+  }
+  if (clearInicio && inputInicio) {
+    clearInicio.classList.toggle('visible', inputInicio.value.trim().length > 0);
+  }
 
-  // Tomamos los 2 primeros espacios para mostrarlos como destacados
-  const destacados = AppState.espacios.slice(0, 2);
+  // Render chips de ciudad (sincronizados con Resultados)
+  renderizarChipsCiudad(document.getElementById('inicio-city-chips'), (city) => {
+    AppState.selectedCity = city;
+    renderizarPantallaInicio();
+  });
+
+  // Render chips de disciplinas reales desde public.disciplinas
+  renderizarChipsDisciplina(
+    document.getElementById('inicio-discipline-chips'),
+    false,
+    (discSlug) => {
+      AppState.selectedDiscipline = AppState.selectedDiscipline === discSlug ? '' : discSlug;
+      AppState.activeTab = 'todos';
+      navegarA(construirHashResultados());
+    },
+    'chip-subtle'
+  );
+
+  // Obtener oportunidades de Inicio con el mismo motor que Resultados
+  const espaciosCiudad = obtenerEspaciosFiltrados({
+    city: AppState.selectedCity,
+    discipline: '',
+    tipo: 'todos',
+    query: ''
+  });
+
+  const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
+  const etiquetaCiudad = esTodas ? 'Todas las ciudades' : AppState.selectedCity;
+
+  const subtituloUbicacion = document.getElementById('inicio-ubicacion-subtitulo');
+  if (subtituloUbicacion) {
+    subtituloUbicacion.textContent = esTodas ? 'Todas las ubicaciones' : `${etiquetaCiudad} y alrededores`;
+  }
+
+  const statGalerias = document.getElementById('inicio-stat-galerias');
+  if (statGalerias) {
+    statGalerias.textContent = String(espaciosCiudad.filter(esGaleriaEspacio).length);
+  }
+  const statEspacios = document.getElementById('inicio-stat-espacios');
+  if (statEspacios) {
+    statEspacios.textContent = String(espaciosCiudad.length);
+  }
+  const statConvocatorias = document.getElementById('inicio-stat-convocatorias');
+  if (statConvocatorias) {
+    statConvocatorias.textContent = String(espaciosCiudad.filter(e => Boolean(e.convocatoria)).length);
+  }
+
+  const tituloOp = document.getElementById('inicio-oportunidades-titulo');
+  if (tituloOp) {
+    tituloOp.textContent = esTodas ? 'Oportunidades destacadas' : `Oportunidades en ${etiquetaCiudad}`;
+  }
+
+  const verTodosLink = document.getElementById('inicio-ver-todos-link');
+  if (verTodosLink) {
+    verTodosLink.href = construirHashResultados({ tab: 'todos' });
+    verTodosLink.textContent = `Ver todos (${espaciosCiudad.length}) →`;
+  }
+
+  const contenedorOportunidades = document.getElementById('inicio-oportunidades-lista');
+  if (!contenedorOportunidades) return;
+
+  if (espaciosCiudad.length === 0) {
+    contenedorOportunidades.innerHTML = `
+      <div class="empty-results-card">
+        <div class="empty-results-title">Sin espacios en ${escaparHTML(etiquetaCiudad)}</div>
+        <p class="empty-results-desc">Prueba seleccionando otra ciudad para explorar galerías y convocatorias disponibles.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const destacados = espaciosCiudad.slice(0, 2);
   contenedorOportunidades.innerHTML = destacados.map(espacio => crearTarjetaHTML(espacio)).join('');
   activarEventosTarjetas(contenedorOportunidades);
 }
 
 /**
- * Renderizado de Pantalla 2: RESULTADOS «MADRID»
- * Lee desde la tabla 'espacios' de Supabase (con respaldo transparente en datos/espacios.json)
+ * Renderizado de Pantalla 2: RESULTADOS (Búsqueda + Ciudad + Disciplina + Tipo + Pestañas)
  */
 async function renderizarPantallaResultados() {
   const inputResultados = document.getElementById('resultados-search-input');
-  if (inputResultados) inputResultados.value = AppState.searchQuery;
+  const clearResultados = document.getElementById('resultados-search-clear');
+  if (inputResultados && document.activeElement !== inputResultados) {
+    inputResultados.value = AppState.searchQuery;
+  }
+  if (clearResultados) {
+    clearResultados.classList.toggle('visible', (AppState.searchQuery || '').trim().length > 0);
+  }
 
-  // Actualizar clases de pestañas activas
+  // Sincronizar selector de tipo de oportunidad
+  const tipoSelect = document.getElementById('resultados-tipo-select');
+  if (tipoSelect) {
+    tipoSelect.value = AppState.selectedOpportunityType || 'todos';
+  }
+
+  // Actualizar pestañas activas
   document.querySelectorAll('.filter-tab').forEach(tab => {
     const tabName = tab.getAttribute('data-tab');
-    if (tabName === AppState.activeTab) {
-      tab.classList.add('active');
-    } else {
-      tab.classList.remove('active');
-    }
+    tab.classList.toggle('active', tabName === AppState.activeTab);
   });
 
   const contenedorResultados = document.getElementById('resultados-lista-contenedor');
   const contadorTexto = document.getElementById('resultados-contador-texto');
   if (!contenedorResultados) return;
 
-  // Carga específica para Resultados desde Supabase (con respaldo)
   if (!AppState.espaciosResultados || AppState.espaciosResultados.length === 0) {
     contenedorResultados.innerHTML = `
       <div style="text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: 14px;">
@@ -601,120 +1062,227 @@ async function renderizarPantallaResultados() {
     await cargarEspaciosParaResultados();
   }
 
-  const espacios = AppState.espaciosResultados;
-  
-  // Distintivo de origen de datos (Supabase en vivo o Respaldo local)
+  // Render chips dinámicos de ciudad y disciplina
+  renderizarChipsCiudad(document.getElementById('resultados-city-chips'), (city) => {
+    AppState.selectedCity = city;
+    navegarA(construirHashResultados());
+  });
+
+  renderizarChipsDisciplina(document.getElementById('resultados-discipline-chips'), true, (discSlug) => {
+    AppState.selectedDiscipline = discSlug;
+    navegarA(construirHashResultados());
+  });
+
+  // Mostrar u ocultar botón de limpiar filtros
+  const btnLimpiar = document.getElementById('btn-limpiar-filtros');
+  if (btnLimpiar) {
+    btnLimpiar.style.display = tieneFiltrosActivos() ? 'inline-block' : 'none';
+  }
+
+  // Actualizar bloque de cierre dinámicamente según la ciudad seleccionada
+  const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
+  const etiquetaCiudad = esTodas ? 'todas las ciudades' : AppState.selectedCity;
+  const closingTitle = document.getElementById('resultados-closing-title');
+  if (closingTitle) {
+    closingTitle.textContent = esTodas
+      ? 'Has explorado todos los espacios disponibles'
+      : `Has explorado todos los espacios en ${AppState.selectedCity}`;
+  }
+  const btnCierreAlertas = document.getElementById('btn-cierre-alertas');
+  if (btnCierreAlertas) {
+    const keyAlerta = normalizarTexto(AppState.selectedCity || 'todas');
+    const activa = Boolean(AppState.alertasPorCiudad[keyAlerta]);
+    btnCierreAlertas.textContent = activa
+      ? `Alertas activas para ${etiquetaCiudad} ✓`
+      : `Activar alertas para ${etiquetaCiudad}`;
+  }
+
+  // Aplicar TODOS los filtros combinables de manera consistente
+  const espaciosFiltrados = obtenerEspaciosFiltrados();
+
   const origenBadge = AppState.origenResultados === 'supabase'
-    ? `<span class="badge badge-green" style="font-size: 11px;" title="Datos obtenidos en tiempo real de la tabla espacios de Supabase">● Supabase (en vivo)</span>`
+    ? `<span class="badge badge-green" style="font-size: 11px;" title="Datos obtenidos en tiempo real desde Supabase">● Supabase (en vivo)</span>`
     : `<span class="badge badge-subtle" style="font-size: 11px;" title="Datos de respaldo desde datos/espacios.json">Respaldo local</span>`;
 
-  // Render según pestaña activa
+  const sufijosFiltro = [];
+  if (AppState.selectedDiscipline) sufijosFiltro.push(obtenerEtiquetaDisciplina(AppState.selectedDiscipline));
+  if (AppState.searchQuery && AppState.searchQuery.trim()) sufijosFiltro.push(`«${AppState.searchQuery.trim()}»`);
+  const resumenFiltros = sufijosFiltro.length ? ` · ${escaparHTML(sufijosFiltro.join(' · '))}` : '';
+
+  // Render según pestaña activa (manteniendo siempre ciudad, disciplina, tipo y texto)
   if (AppState.activeTab === 'todos') {
+    const n = espaciosFiltrados.length;
     if (contadorTexto) {
       contadorTexto.innerHTML = `
-        <span><strong>${espacios.length} espacios</strong> en ${AppState.searchQuery || 'Madrid'}</span>
+        <span><strong>${n} ${n === 1 ? 'espacio' : 'espacios'}</strong> en ${escaparHTML(etiquetaCiudad)}${resumenFiltros}</span>
         ${origenBadge}
       `;
     }
-    contenedorResultados.innerHTML = `<div class="spaces-cards-list">${espacios.map(e => crearTarjetaHTML(e)).join('')}</div>`;
+    if (n === 0) {
+      renderizarEstadoSinResultados(contenedorResultados, etiquetaCiudad);
+      return;
+    }
+    contenedorResultados.innerHTML = `<div class="spaces-cards-list">${espaciosFiltrados.map(e => crearTarjetaHTML(e)).join('')}</div>`;
     activarEventosTarjetas(contenedorResultados);
 
   } else if (AppState.activeTab === 'galerias') {
-    const galerias = espacios.filter(e => e.tipo === 'Galería' || (e.subtipo && e.subtipo.toLowerCase().includes('galer')));
+    const galerias = espaciosFiltrados.filter(esGaleriaEspacio);
+    const n = galerias.length;
     if (contadorTexto) {
       contadorTexto.innerHTML = `
-        <span><strong>${galerias.length} galerías</strong> en ${AppState.searchQuery || 'Madrid'}</span>
+        <span><strong>${n} ${n === 1 ? 'galería' : 'galerías'}</strong> en ${escaparHTML(etiquetaCiudad)}${resumenFiltros}</span>
         ${origenBadge}
       `;
+    }
+    if (n === 0) {
+      renderizarEstadoSinResultados(contenedorResultados, etiquetaCiudad);
+      return;
     }
     contenedorResultados.innerHTML = `<div class="spaces-cards-list">${galerias.map(e => crearTarjetaHTML(e)).join('')}</div>`;
     activarEventosTarjetas(contenedorResultados);
 
   } else if (AppState.activeTab === 'disciplinas') {
-    renderizarVistaDisciplinas(contenedorResultados, contadorTexto, espacios, origenBadge);
+    renderizarVistaDisciplinas(contenedorResultados, contadorTexto, origenBadge, etiquetaCiudad);
 
   } else if (AppState.activeTab === 'convocatorias') {
-    renderizarVistaConvocatorias(contenedorResultados, contadorTexto, espacios, origenBadge);
+    renderizarVistaConvocatorias(contenedorResultados, contadorTexto, espaciosFiltrados, origenBadge, etiquetaCiudad, resumenFiltros);
+  }
+}
+
+function renderizarEstadoSinResultados(contenedor, etiquetaCiudad) {
+  const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
+  const partes = [];
+  if (!esTodas) partes.push(`ciudad: ${AppState.selectedCity}`);
+  if (AppState.selectedDiscipline) partes.push(`disciplina: ${obtenerEtiquetaDisciplina(AppState.selectedDiscipline)}`);
+  if (AppState.selectedOpportunityType && AppState.selectedOpportunityType !== 'todos') {
+    const etiquetasTipo = {
+      galeria: 'Solo galerías',
+      'espacio-cultural': 'Espacios culturales',
+      convocatoria: 'Con convocatoria abierta'
+    };
+    partes.push(`tipo: ${etiquetasTipo[AppState.selectedOpportunityType] || AppState.selectedOpportunityType}`);
+  }
+  if (AppState.searchQuery && AppState.searchQuery.trim()) partes.push(`texto: «${AppState.searchQuery.trim()}»`);
+
+  contenedor.innerHTML = `
+    <div class="empty-results-card">
+      <div class="empty-results-title">No se encontraron resultados</div>
+      <p class="empty-results-desc">
+        No hay espacios que coincidan con los filtros actuales${partes.length ? ` (${escaparHTML(partes.join(', '))})` : ''}.
+      </p>
+      <div class="empty-results-actions">
+        <button type="button" id="empty-btn-limpiar" class="btn btn-primary btn-sm">Limpiar filtros</button>
+        ${!esTodas ? `<button type="button" id="empty-btn-todas-ciudades" class="btn btn-secondary btn-sm">Buscar en todas las ciudades</button>` : ''}
+      </div>
+    </div>
+  `;
+
+  const btnClear = document.getElementById('empty-btn-limpiar');
+  if (btnClear) btnClear.addEventListener('click', limpiarFiltrosResultados);
+  const btnTodas = document.getElementById('empty-btn-todas-ciudades');
+  if (btnTodas) {
+    btnTodas.addEventListener('click', () => {
+      AppState.selectedCity = 'todas';
+      navegarA(construirHashResultados());
+    });
   }
 }
 
 /**
- * Render de Pestaña Disciplinas
+ * Render de Pestaña Disciplinas (catálogo real de public.disciplinas + conteo por ciudad/filtros activos)
  */
-function renderizarVistaDisciplinas(contenedor, contador, listaEspacios, origenBadge) {
-  const espacios = listaEspacios || AppState.espaciosResultados || AppState.espacios;
-  const conteoDisciplinas = {};
-  espacios.forEach(espacio => {
-    (espacio.disciplinas || []).forEach(d => {
-      conteoDisciplinas[d] = (conteoDisciplinas[d] || 0) + 1;
-    });
+function renderizarVistaDisciplinas(contenedor, contador, origenBadge, etiquetaCiudad) {
+  const baseSinDisciplina = obtenerEspaciosFiltrados({
+    city: AppState.selectedCity,
+    discipline: '',
+    tipo: AppState.selectedOpportunityType,
+    query: AppState.searchQuery
   });
 
-  const disciplinasLista = Object.entries(conteoDisciplinas).sort((a, b) => b[1] - a[1]);
+  const catalogo = obtenerCatalogoDisciplinas();
+  const discActivaNorm = normalizarTexto(AppState.selectedDiscipline);
+
+  const itemsCatalogo = catalogo.map(disc => ({
+    slug: disc.slug,
+    nombre: disc.nombre,
+    esCatalogo: true,
+    count: baseSinDisciplina.filter(e => coincideDisciplina(e, disc.slug)).length
+  }));
+
   if (contador) {
     contador.innerHTML = `
-      <span><strong>${disciplinasLista.length} disciplinas plásticas</strong> activas</span>
+      <span><strong>${itemsCatalogo.length} disciplinas</strong> en ${escaparHTML(etiquetaCiudad)}</span>
       ${origenBadge || ''}
     `;
   }
 
   contenedor.innerHTML = `
     <div class="disciplines-grid">
-      ${disciplinasLista.map(([nombre, cant]) => `
-        <div class="discipline-item-card" data-disciplina="${nombre}">
-          <div>
-            <div class="discipline-item-title">${nombre}</div>
-            <div class="discipline-item-count">${cant} ${cant === 1 ? 'espacio afín' : 'espacios afines'}</div>
+      ${itemsCatalogo.map(item => {
+        const activo = discActivaNorm && (normalizarTexto(item.slug) === discActivaNorm || normalizarTexto(item.nombre) === discActivaNorm);
+        return `
+          <div class="discipline-item-card ${activo ? 'active' : ''}" data-disciplina-slug="${escaparHTML(item.slug)}">
+            <div>
+              <div class="discipline-card-tag">Catálogo Supabase</div>
+              <div class="discipline-item-title">${escaparHTML(item.nombre)}</div>
+              <div class="discipline-item-count">${item.count} ${item.count === 1 ? 'espacio compatible' : 'espacios compatibles'} en ${escaparHTML(etiquetaCiudad)}</div>
+            </div>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#716E67" stroke-width="2">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
           </div>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#716E67" stroke-width="2">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
-        </div>
-      `).join('')}
+        `;
+      }).join('')}
     </div>
   `;
 
-  // Clic en disciplina filtra a 'todos' mostrando alerta temática
   contenedor.querySelectorAll('.discipline-item-card').forEach(card => {
     card.addEventListener('click', () => {
-      const disc = card.getAttribute('data-disciplina');
-      mostrarToast(`Filtrando por disciplina: ${disc}`);
+      const slug = card.getAttribute('data-disciplina-slug');
+      AppState.selectedDiscipline = slug;
       AppState.activeTab = 'todos';
-      navegarA(`#resultados?q=Madrid&tab=todos`);
+      mostrarToast(`Filtrando por ${obtenerEtiquetaDisciplina(slug)} en ${etiquetaCiudad}`);
+      navegarA(construirHashResultados());
     });
   });
 }
 
 /**
- * Render de Pestaña Convocatorias
+ * Render de Pestaña Convocatorias (solo de los espacios filtrados actuales)
  */
-function renderizarVistaConvocatorias(contenedor, contador, listaEspacios, origenBadge) {
-  const espacios = listaEspacios || AppState.espaciosResultados || AppState.espacios;
-  const convocatorias = espacios.map(e => ({
+function renderizarVistaConvocatorias(contenedor, contador, listaEspacios, origenBadge, etiquetaCiudad, resumenFiltros) {
+  const convocatorias = (listaEspacios || []).map(e => ({
     espacioId: e.id,
     espacioNombre: e.nombre,
+    espacioCiudad: e.ciudad,
     convocatoria: e.convocatoria
   })).filter(item => item.convocatoria);
 
   if (contador) {
+    const n = convocatorias.length;
     contador.innerHTML = `
-      <span><strong>${convocatorias.length} convocatorias abiertas</strong></span>
+      <span><strong>${n} ${n === 1 ? 'convocatoria abierta' : 'convocatorias abiertas'}</strong> en ${escaparHTML(etiquetaCiudad)}${resumenFiltros || ''}</span>
       ${origenBadge || ''}
     `;
+  }
+
+  if (convocatorias.length === 0) {
+    renderizarEstadoSinResultados(contenedor, etiquetaCiudad);
+    return;
   }
 
   contenedor.innerHTML = `
     <div class="calls-list">
       ${convocatorias.map(item => `
-        <div class="call-card" data-espacio-id="${item.espacioId}">
+        <div class="call-card" data-espacio-id="${escaparHTML(item.espacioId)}">
           <div class="call-card-badge-row">
             <span class="badge ${item.convocatoria.plazoTipo === 'urgente' ? 'badge-red' : 'badge-green'}">
-              ${item.convocatoria.plazo}
+              ${escaparHTML(item.convocatoria.plazo)}
             </span>
-            <span class="badge badge-subtle">${item.espacioNombre}</span>
+            <span class="badge badge-subtle">${escaparHTML(item.espacioNombre)}</span>
           </div>
-          <div class="call-card-title">${item.convocatoria.titulo}</div>
-          <div class="call-card-desc">${item.convocatoria.descripcion}</div>
+          <div class="call-card-title">${escaparHTML(item.convocatoria.titulo)}</div>
+          <div class="call-card-desc">${escaparHTML(item.convocatoria.descripcion)}</div>
           <div class="call-card-action">
             <span>Ver requisitos y postular</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -730,18 +1298,18 @@ function renderizarVistaConvocatorias(contenedor, contador, listaEspacios, orige
   contenedor.querySelectorAll('.call-card').forEach(card => {
     card.addEventListener('click', () => {
       const id = card.getAttribute('data-espacio-id');
-      navegarA(`#ficha?id=${id}`);
+      navegarA(`#ficha?id=${encodeURIComponent(id)}`);
     });
   });
 }
 
 /**
- * Renderizado de Pantalla 3: FICHA DE GALERÍA (La Fiambrera Style)
- * Localiza el espacio tanto en los resultados de Supabase como en el catálogo local
+ * Renderizado de Pantalla 3: FICHA DE GALERÍA
+ * Abre el registro exacto de Supabase y mantiene los filtros al regresar.
  */
 function renderizarPantallaFicha(idEspacio) {
-  const listaCompleta = [...(AppState.espaciosResultados || []), ...(AppState.espacios || [])];
-  const espacio = listaCompleta.find(e => e.id === idEspacio) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
+  const listaCompleta = deduplicarEspacios([...(AppState.espaciosResultados || []), ...(AppState.espacios || [])]);
+  const espacio = listaCompleta.find(e => e.id === idEspacio || e.slug === idEspacio || e.uuid === idEspacio) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
   if (!espacio) return;
 
   const esFavorito = AppState.favoritos.has(espacio.id);
@@ -824,21 +1392,38 @@ function renderizarPantallaFicha(idEspacio) {
   }
   document.getElementById('ficha-doc-recomendada').textContent = espacio.documentacionRecomendada || 'Dossier y CV actualizado en formato digital.';
 
-  // Sección: Disciplinas
+  // Sección: Disciplinas (clic filtra en Resultados manteniendo la misma ciudad)
   const discRow = document.getElementById('ficha-disciplinas-chips');
   if (discRow && espacio.disciplinas) {
-    discRow.innerHTML = espacio.disciplinas.map(d => `<span class="chip">${d}</span>`).join('');
+    if (espacio.disciplinas.length > 0) {
+      discRow.innerHTML = espacio.disciplinas.map(d => `<button type="button" class="chip" data-ficha-disc="${escaparHTML(d)}">${escaparHTML(d)}</button>`).join('');
+      discRow.querySelectorAll('[data-ficha-disc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          AppState.selectedCity = espacio.ciudad || AppState.selectedCity;
+          AppState.selectedDiscipline = btn.getAttribute('data-ficha-disc');
+          AppState.activeTab = 'todos';
+          navegarA(construirHashResultados());
+        });
+      });
+    } else {
+      discRow.innerHTML = `<span class="badge badge-subtle">Sin disciplinas especificadas</span>`;
+    }
   }
 
   // Sección: Convocatoria actual
   const callCard = document.getElementById('ficha-convocatoria-card');
+  const sinConv = document.getElementById('ficha-sin-convocatoria');
   if (callCard && espacio.convocatoria) {
     callCard.style.display = 'block';
-    document.getElementById('ficha-convocatoria-badge').textContent = espacio.convocatoria.plazo;
+    if (sinConv) sinConv.style.display = 'none';
+    const badgeConv = document.getElementById('ficha-convocatoria-badge');
+    badgeConv.className = `badge ${espacio.convocatoria.plazoTipo === 'urgente' ? 'badge-red' : 'badge-green'}`;
+    badgeConv.textContent = espacio.convocatoria.plazo;
     document.getElementById('ficha-convocatoria-titulo').textContent = espacio.convocatoria.titulo;
     document.getElementById('ficha-convocatoria-desc').textContent = espacio.convocatoria.descripcion;
-  } else if (callCard) {
-    callCard.style.display = 'none';
+  } else {
+    if (callCard) callCard.style.display = 'none';
+    if (sinConv) sinConv.style.display = 'block';
   }
 
   // Sección: Actividad Reciente
@@ -847,33 +1432,44 @@ function renderizarPantallaFicha(idEspacio) {
     actList.innerHTML = espacio.actividadReciente.map(act => `
       <li class="activity-timeline-item">
         <span class="timeline-dot"></span>
-        <span>${act}</span>
+        <span>${escaparHTML(act)}</span>
       </li>
     `).join('');
   }
 
-  // Sección: Espacios Similares
+  // Sección: Espacios Similares (estrictamente de la misma ciudad)
+  const simTitulo = document.getElementById('ficha-similares-titulo');
+  if (simTitulo) {
+    simTitulo.textContent = `Galerías similares en ${espacio.ciudad}`;
+  }
   const similarContainer = document.getElementById('ficha-similares-row');
   if (similarContainer) {
-    const similares = listaCompleta.filter(e => (espacio.similares || []).includes(e.id) && e.id !== espacio.id);
-    const listaAMostrar = similares.length ? similares : listaCompleta.filter(e => e.id !== espacio.id).slice(0, 3);
-    
-    similarContainer.innerHTML = listaAMostrar.map(sim => `
-      <div class="similar-space-card" data-id="${sim.id}">
-        <div class="similar-space-card-name">${sim.nombre}</div>
-        <div class="similar-space-card-sub">${sim.zona}</div>
-        <div style="margin-top: 6px;">
-          <span class="badge badge-subtle" style="font-size: 11px;">${(sim.subtipo || sim.tipo).split(' ')[0]}</span>
-        </div>
-      </div>
-    `).join('');
+    const mismaCiudad = listaCompleta.filter(e =>
+      e.id !== espacio.id && normalizarTexto(e.ciudad) === normalizarTexto(espacio.ciudad)
+    );
+    const similares = mismaCiudad.filter(e => (espacio.similares || []).includes(e.id));
+    const listaAMostrar = similares.length ? similares : mismaCiudad.slice(0, 3);
 
-    similarContainer.querySelectorAll('.similar-space-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const simId = card.getAttribute('data-id');
-        navegarA(`#ficha?id=${simId}`);
+    if (listaAMostrar.length === 0) {
+      similarContainer.innerHTML = `<p class="muted-empty-inline">No hay otros espacios registrados en ${escaparHTML(espacio.ciudad)}.</p>`;
+    } else {
+      similarContainer.innerHTML = listaAMostrar.map(sim => `
+        <div class="similar-space-card" data-id="${escaparHTML(sim.id)}">
+          <div class="similar-space-card-name">${escaparHTML(sim.nombre)}</div>
+          <div class="similar-space-card-sub">${escaparHTML(sim.zona)}</div>
+          <div style="margin-top: 6px;">
+            <span class="badge badge-subtle" style="font-size: 11px;">${escaparHTML((sim.subtipo || sim.tipo).split(' ')[0])}</span>
+          </div>
+        </div>
+      `).join('');
+
+      similarContainer.querySelectorAll('.similar-space-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const simId = card.getAttribute('data-id');
+          navegarA(`#ficha?id=${encodeURIComponent(simId)}`);
+        });
       });
-    });
+    }
   }
 }
 
@@ -988,52 +1584,103 @@ function mostrarToast(mensaje) {
  * Configuración de Eventos de la Interfaz
  */
 function configurarEventosGlobales() {
-  // 1. Buscador en Pantalla Inicio
+  // 1. Buscador en Pantalla Inicio (detecta ciudad o texto libre)
   const searchFormInicio = document.getElementById('inicio-search-form');
   const searchInputInicio = document.getElementById('inicio-search-input');
+  const searchClearInicio = document.getElementById('inicio-search-clear');
   if (searchFormInicio && searchInputInicio) {
+    searchInputInicio.addEventListener('input', () => {
+      if (searchClearInicio) {
+        searchClearInicio.classList.toggle('visible', searchInputInicio.value.trim().length > 0);
+      }
+    });
+    if (searchClearInicio) {
+      searchClearInicio.addEventListener('click', () => {
+        searchInputInicio.value = '';
+        AppState.searchQuery = '';
+        searchClearInicio.classList.remove('visible');
+        searchInputInicio.focus();
+      });
+    }
     searchFormInicio.addEventListener('submit', (e) => {
       e.preventDefault();
-      const query = searchInputInicio.value.trim() || 'Madrid';
-      navegarA(`#resultados?q=${encodeURIComponent(query)}&tab=todos`);
+      const raw = searchInputInicio.value.trim();
+      const { ciudad, resto } = extraerCiudadDeConsulta(raw);
+      if (ciudad) AppState.selectedCity = ciudad;
+      AppState.searchQuery = ciudad ? resto : raw;
+      AppState.activeTab = 'todos';
+      navegarA(construirHashResultados());
     });
   }
 
-  // 2. Chips rápidos de búsqueda en Inicio
-  document.querySelectorAll('.chip-search-trigger').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const q = chip.getAttribute('data-query') || 'Madrid';
-      navegarA(`#resultados?q=${encodeURIComponent(q)}&tab=todos`);
-    });
-  });
-
-  // 3. Buscador en Pantalla Resultados
+  // 2. Buscador en Pantalla Resultados (filtrado en vivo + submit)
   const searchFormResultados = document.getElementById('resultados-search-form');
   const searchInputResultados = document.getElementById('resultados-search-input');
+  const searchClearResultados = document.getElementById('resultados-search-clear');
   if (searchFormResultados && searchInputResultados) {
+    searchInputResultados.addEventListener('input', () => {
+      const val = searchInputResultados.value;
+      if (searchClearResultados) {
+        searchClearResultados.classList.toggle('visible', val.trim().length > 0);
+      }
+      AppState.searchQuery = val;
+      if (AppState.currentScreen === 'resultados') {
+        renderizarPantallaResultados();
+      }
+    });
+    if (searchClearResultados) {
+      searchClearResultados.addEventListener('click', () => {
+        searchInputResultados.value = '';
+        AppState.searchQuery = '';
+        searchClearResultados.classList.remove('visible');
+        navegarA(construirHashResultados());
+        searchInputResultados.focus();
+      });
+    }
     searchFormResultados.addEventListener('submit', (e) => {
       e.preventDefault();
-      const query = searchInputResultados.value.trim() || 'Madrid';
-      AppState.searchQuery = query;
-      navegarA(`#resultados?q=${encodeURIComponent(query)}&tab=${AppState.activeTab}`);
+      const raw = searchInputResultados.value.trim();
+      const { ciudad, resto } = extraerCiudadDeConsulta(raw);
+      if (ciudad) {
+        AppState.selectedCity = ciudad;
+        AppState.searchQuery = resto;
+      } else {
+        AppState.searchQuery = raw;
+      }
+      navegarA(construirHashResultados());
     });
   }
 
-  // 4. Pestañas de Filtro en Resultados
+  // 3. Selector de Tipo de oportunidad
+  const tipoSelect = document.getElementById('resultados-tipo-select');
+  if (tipoSelect) {
+    tipoSelect.addEventListener('change', () => {
+      AppState.selectedOpportunityType = tipoSelect.value || 'todos';
+      navegarA(construirHashResultados());
+    });
+  }
+
+  // 4. Botón Limpiar filtros
+  const btnLimpiarFiltros = document.getElementById('btn-limpiar-filtros');
+  if (btnLimpiarFiltros) {
+    btnLimpiarFiltros.addEventListener('click', limpiarFiltrosResultados);
+  }
+
+  // 5. Pestañas de Filtro en Resultados (mantienen ciudad, disciplina, tipo y texto)
   document.querySelectorAll('.filter-tab').forEach(tab => {
     tab.addEventListener('click', () => {
       const tabName = tab.getAttribute('data-tab');
       AppState.activeTab = tabName;
-      navegarA(`#resultados?q=${encodeURIComponent(AppState.searchQuery)}&tab=${tabName}`);
+      navegarA(construirHashResultados({ tab: tabName }));
     });
   });
 
-  // 5. Botones de Cierre de Resultados (Figma 181:240)
+  // 6. Botones de Cierre de Resultados (mantienen la ciudad actual)
   const btnCierreConvocatorias = document.getElementById('btn-cierre-convocatorias');
   if (btnCierreConvocatorias) {
     btnCierreConvocatorias.addEventListener('click', () => {
       AppState.activeTab = 'convocatorias';
-      navegarA(`#resultados?q=Madrid&tab=convocatorias`);
+      navegarA(construirHashResultados({ tab: 'convocatorias' }));
     });
   }
 
@@ -1041,16 +1688,20 @@ function configurarEventosGlobales() {
   if (btnCierreDisciplinas) {
     btnCierreDisciplinas.addEventListener('click', () => {
       AppState.activeTab = 'disciplinas';
-      navegarA(`#resultados?q=Madrid&tab=disciplinas`);
+      navegarA(construirHashResultados({ tab: 'disciplinas' }));
     });
   }
 
   const btnCierreAlertas = document.getElementById('btn-cierre-alertas');
   if (btnCierreAlertas) {
     btnCierreAlertas.addEventListener('click', () => {
-      AppState.alertasMadrid = !AppState.alertasMadrid;
-      mostrarToast(AppState.alertasMadrid ? '✓ Alertas activadas para Madrid' : 'Alertas desactivadas para Madrid');
-      btnCierreAlertas.textContent = AppState.alertasMadrid ? 'Alertas activas para Madrid ✓' : 'Activar alertas para Madrid';
+      const keyAlerta = normalizarTexto(AppState.selectedCity || 'todas');
+      const etiqueta = keyAlerta === 'todas' ? 'todas las ciudades' : AppState.selectedCity;
+      AppState.alertasPorCiudad[keyAlerta] = !AppState.alertasPorCiudad[keyAlerta];
+      mostrarToast(AppState.alertasPorCiudad[keyAlerta] ? `✓ Alertas activadas para ${etiqueta}` : `Alertas desactivadas para ${etiqueta}`);
+      btnCierreAlertas.textContent = AppState.alertasPorCiudad[keyAlerta]
+        ? `Alertas activas para ${etiqueta} ✓`
+        : `Activar alertas para ${etiqueta}`;
     });
   }
 
@@ -1120,7 +1771,7 @@ function configurarEventosGlobales() {
  */
 function abrirModalContacto() {
   const listaCompleta = [...(AppState.espaciosResultados || []), ...(AppState.espacios || [])];
-  const espacio = listaCompleta.find(e => e.id === AppState.selectedSpaceId) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
+  const espacio = listaCompleta.find(e => e.id === AppState.selectedSpaceId || e.slug === AppState.selectedSpaceId || e.uuid === AppState.selectedSpaceId) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
   if (!espacio) return;
 
   const modalOverlay = document.getElementById('modal-overlay');
@@ -1156,7 +1807,7 @@ function abrirModalContacto() {
  */
 function abrirModalConvocatoria() {
   const listaCompleta = [...(AppState.espaciosResultados || []), ...(AppState.espacios || [])];
-  const espacio = listaCompleta.find(e => e.id === AppState.selectedSpaceId) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
+  const espacio = listaCompleta.find(e => e.id === AppState.selectedSpaceId || e.slug === AppState.selectedSpaceId || e.uuid === AppState.selectedSpaceId) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
   if (!espacio || !espacio.convocatoria) return;
 
   const modalOverlay = document.getElementById('modal-overlay');

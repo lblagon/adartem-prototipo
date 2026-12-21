@@ -17,9 +17,31 @@ const AppState = {
   searchQuery: '',                 // Búsqueda de texto libre
   activeTab: 'todos',              // 'todos' | 'galerias' | 'disciplinas' | 'convocatorias'
   selectedSpaceId: 'galeria-umbral',
-  favoritos: new Set(JSON.parse(localStorage.getItem('adartem_favoritos') || '["galeria-umbral"]')),
+  favoritos: new Set(JSON.parse(localStorage.getItem('adartem_favoritos') || '[]')),
   siguiendo: new Set(JSON.parse(localStorage.getItem('adartem_siguiendo') || '[]')),
-  alertasPorCiudad: {}
+  alertasPorCiudad: {},
+
+  // FASE 3: Estado real de autenticación y perfil (Supabase Auth + public.perfiles)
+  supabaseClient: null,
+  session: null,
+  user: null,
+  perfil: null,
+  perfilDisciplinasIds: new Set(),
+  perfilDisciplinasDisponible: true,
+  authReady: false,
+  isRecoveryMode: false,
+  pendingReturn: null,
+  ultimoHashPublico: '#inicio',
+  registroStep: 1,
+  registroDisciplinasIds: new Set(),
+  authBusy: {
+    login: false,
+    registro: false,
+    recuperarRequest: false,
+    recuperarReset: false,
+    perfil: false,
+    logout: false
+  }
 };
 
 // Catálogo mínimo de respaldo por si falla la carga de public.disciplinas
@@ -371,9 +393,17 @@ const ESPACIOS_FALLBACK = [
 
 // Inicialización de la aplicación
 document.addEventListener('DOMContentLoaded', async () => {
+  recuperarRetornoPendiente();
+  const tieneCallbackAuth = detectarCallbackAuthEnURL();
   await cargarDatos();
+  await inicializarSupabaseAuth();
   configurarEventosGlobales();
-  procesarRutaHash();
+  configurarEventosAuth();
+  actualizarDatalistCiudades();
+  actualizarBotonesCuenta();
+  if (!tieneCallbackAuth || AppState.isRecoveryMode || !tieneParametrosAuthEnURL()) {
+    procesarRutaHash();
+  }
   window.addEventListener('hashchange', procesarRutaHash);
 });
 
@@ -829,10 +859,48 @@ async function cargarEspaciosParaResultados() {
  */
 async function procesarRutaHash() {
   const hash = window.location.hash || '#inicio';
+
+  // No sobrescribir fragmentos de Supabase Auth mientras el SDK los procesa
+  if (/(?:^|[#&])(access_token|refresh_token|error_code|error_description)=/i.test(hash)) {
+    return;
+  }
+
   const [ruta, paramsStr] = hash.slice(1).split('?');
   const params = new URLSearchParams(paramsStr || '');
 
-  if (ruta === 'resultados') {
+  if (ruta === 'login') {
+    if (AppState.user && !AppState.isRecoveryMode) {
+      navegarA(AppState.pendingReturn ? AppState.pendingReturn.hash : '#perfil');
+      return;
+    }
+    AppState.currentScreen = 'login';
+    mostrarPantalla('screen-login');
+    renderizarPantallaLogin();
+  } else if (ruta === 'registro') {
+    if (AppState.user && !AppState.isRecoveryMode) {
+      navegarA('#perfil');
+      return;
+    }
+    AppState.currentScreen = 'registro';
+    mostrarPantalla('screen-registro');
+    renderizarPantallaRegistro();
+  } else if (ruta === 'recuperar') {
+    AppState.currentScreen = 'recuperar';
+    mostrarPantalla('screen-recuperar');
+    renderizarPantallaRecuperar();
+  } else if (ruta === 'perfil') {
+    if (!AppState.user) {
+      requerirAutenticacion({
+        hash: '#perfil',
+        actionType: 'perfil',
+        actionLabel: 'acceder a tu perfil personal'
+      });
+      return;
+    }
+    AppState.currentScreen = 'perfil';
+    mostrarPantalla('screen-perfil');
+    await renderizarPantallaPerfil();
+  } else if (ruta === 'resultados') {
     AppState.currentScreen = 'resultados';
     if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
     if (params.has('q')) {
@@ -864,17 +932,20 @@ async function procesarRutaHash() {
     }
     if (params.has('tab')) AppState.activeTab = params.get('tab') || 'todos';
 
+    AppState.ultimoHashPublico = construirHashResultados();
     mostrarPantalla('screen-resultados');
     await renderizarPantallaResultados();
   } else if (ruta === 'ficha') {
     AppState.currentScreen = 'ficha';
     const id = params.get('id') || AppState.selectedSpaceId || 'galeria-umbral';
     AppState.selectedSpaceId = id;
+    AppState.ultimoHashPublico = `#ficha?id=${encodeURIComponent(id)}`;
     mostrarPantalla('screen-ficha');
     renderizarPantallaFicha(id);
   } else {
     AppState.currentScreen = 'inicio';
     if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
+    AppState.ultimoHashPublico = '#inicio';
     mostrarPantalla('screen-inicio');
     renderizarPantallaInicio();
   }
@@ -1518,7 +1589,7 @@ function activarEventosTarjetas(contenedor) {
       if (e.target.closest('.space-card-bookmark-btn')) {
         const btn = e.target.closest('.space-card-bookmark-btn');
         const id = btn.getAttribute('data-id');
-        toggleFavorito(id);
+        if (!toggleFavorito(id)) return;
         btn.classList.toggle('saved', AppState.favoritos.has(id));
         const icon = btn.querySelector('svg');
         if (icon) {
@@ -1533,32 +1604,64 @@ function activarEventosTarjetas(contenedor) {
   });
 }
 
-/**
- * Conmutar estado de favorito y persistir
- */
-function toggleFavorito(id) {
-  if (AppState.favoritos.has(id)) {
-    AppState.favoritos.delete(id);
-    mostrarToast('Eliminado de tus colecciones');
-  } else {
-    AppState.favoritos.add(id);
-    mostrarToast('Guardado en «Galerías interesantes»');
-  }
-  localStorage.setItem('adartem_favoritos', JSON.stringify([...AppState.favoritos]));
+function obtenerEspacioPorId(id) {
+  const listaCompleta = deduplicarEspacios([...(AppState.espaciosResultados || []), ...(AppState.espacios || [])]);
+  return listaCompleta.find(e => e.id === id || e.slug === id || e.uuid === id) || null;
 }
 
 /**
- * Conmutar seguimiento de galería
+ * Conmutar estado de favorito (requiere sesión iniciada; sin persistencia DB en Fase 3)
+ */
+function toggleFavorito(id) {
+  if (!AppState.user) {
+    const espacio = obtenerEspacioPorId(id);
+    const destino = AppState.currentScreen === 'ficha'
+      ? `#ficha?id=${encodeURIComponent(id)}`
+      : (AppState.currentScreen === 'resultados' ? construirHashResultados() : '#inicio');
+    requerirAutenticacion({
+      hash: destino,
+      actionType: 'guardar',
+      actionLabel: espacio ? `guardar «${espacio.nombre}»` : 'guardar este espacio',
+      spaceId: id
+    });
+    return false;
+  }
+
+  if (AppState.favoritos.has(id)) {
+    AppState.favoritos.delete(id);
+    mostrarToast('Eliminado de tus colecciones (local; persistencia en Fase 4)');
+  } else {
+    AppState.favoritos.add(id);
+    mostrarToast('Guardado temporalmente (la sincronización llega en Fase 4)');
+  }
+  localStorage.setItem('adartem_favoritos', JSON.stringify([...AppState.favoritos]));
+  return true;
+}
+
+/**
+ * Conmutar seguimiento de galería (requiere sesión iniciada; sin persistencia DB en Fase 3)
  */
 function toggleSeguir(id) {
+  if (!AppState.user) {
+    const espacio = obtenerEspacioPorId(id);
+    requerirAutenticacion({
+      hash: `#ficha?id=${encodeURIComponent(id)}`,
+      actionType: 'seguir',
+      actionLabel: espacio ? `seguir a «${espacio.nombre}»` : 'seguir este espacio',
+      spaceId: id
+    });
+    return false;
+  }
+
   if (AppState.siguiendo.has(id)) {
     AppState.siguiendo.delete(id);
     mostrarToast('Has dejado de seguir esta galería');
   } else {
     AppState.siguiendo.add(id);
-    mostrarToast('Ahora sigues las novedades de esta galería');
+    mostrarToast('Ahora sigues esta galería (local; persistencia en Fase 4)');
   }
   localStorage.setItem('adartem_siguiendo', JSON.stringify([...AppState.siguiendo]));
+  return true;
 }
 
 /**
@@ -1697,8 +1800,16 @@ function configurarEventosGlobales() {
     btnCierreAlertas.addEventListener('click', () => {
       const keyAlerta = normalizarTexto(AppState.selectedCity || 'todas');
       const etiqueta = keyAlerta === 'todas' ? 'todas las ciudades' : AppState.selectedCity;
+      if (!AppState.user) {
+        requerirAutenticacion({
+          hash: construirHashResultados(),
+          actionType: 'alertas',
+          actionLabel: `activar alertas en ${etiqueta}`
+        });
+        return;
+      }
       AppState.alertasPorCiudad[keyAlerta] = !AppState.alertasPorCiudad[keyAlerta];
-      mostrarToast(AppState.alertasPorCiudad[keyAlerta] ? `✓ Alertas activadas para ${etiqueta}` : `Alertas desactivadas para ${etiqueta}`);
+      mostrarToast(AppState.alertasPorCiudad[keyAlerta] ? `✓ Alertas activadas temporalmente para ${etiqueta}` : `Alertas desactivadas para ${etiqueta}`);
       btnCierreAlertas.textContent = AppState.alertasPorCiudad[keyAlerta]
         ? `Alertas activas para ${etiqueta} ✓`
         : `Activar alertas para ${etiqueta}`;
@@ -1709,7 +1820,7 @@ function configurarEventosGlobales() {
   const btnBookmarkFloat = document.getElementById('ficha-bookmark-float-btn');
   if (btnBookmarkFloat) {
     btnBookmarkFloat.addEventListener('click', () => {
-      toggleFavorito(AppState.selectedSpaceId);
+      if (!toggleFavorito(AppState.selectedSpaceId)) return;
       renderizarPantallaFicha(AppState.selectedSpaceId);
     });
   }
@@ -1717,7 +1828,7 @@ function configurarEventosGlobales() {
   const btnGuardarCabecera = document.getElementById('ficha-btn-guardar-header');
   if (btnGuardarCabecera) {
     btnGuardarCabecera.addEventListener('click', () => {
-      toggleFavorito(AppState.selectedSpaceId);
+      if (!toggleFavorito(AppState.selectedSpaceId)) return;
       renderizarPantallaFicha(AppState.selectedSpaceId);
     });
   }
@@ -1725,7 +1836,7 @@ function configurarEventosGlobales() {
   const btnSeguirHeader = document.getElementById('ficha-btn-seguir-header');
   if (btnSeguirHeader) {
     btnSeguirHeader.addEventListener('click', () => {
-      toggleSeguir(AppState.selectedSpaceId);
+      if (!toggleSeguir(AppState.selectedSpaceId)) return;
       renderizarPantallaFicha(AppState.selectedSpaceId);
     });
   }
@@ -1738,7 +1849,7 @@ function configurarEventosGlobales() {
   const btnBarraGuardar = document.getElementById('ficha-bar-guardar');
   if (btnBarraGuardar) {
     btnBarraGuardar.addEventListener('click', () => {
-      toggleFavorito(AppState.selectedSpaceId);
+      if (!toggleFavorito(AppState.selectedSpaceId)) return;
       renderizarPantallaFicha(AppState.selectedSpaceId);
     });
   }
@@ -1746,7 +1857,17 @@ function configurarEventosGlobales() {
   const btnBarraAlertas = document.getElementById('ficha-bar-alertas');
   if (btnBarraAlertas) {
     btnBarraAlertas.addEventListener('click', () => {
-      mostrarToast('Alertas activadas para este espacio');
+      if (!AppState.user) {
+        const espacio = obtenerEspacioPorId(AppState.selectedSpaceId);
+        requerirAutenticacion({
+          hash: `#ficha?id=${encodeURIComponent(AppState.selectedSpaceId)}`,
+          actionType: 'alertas',
+          actionLabel: espacio ? `activar alertas de «${espacio.nombre}»` : 'activar alertas de este espacio',
+          spaceId: AppState.selectedSpaceId
+        });
+        return;
+      }
+      mostrarToast('Alertas activadas temporalmente (persistencia en Fase 4)');
     });
   }
 
@@ -1832,4 +1953,1236 @@ function abrirModalConvocatoria() {
     </button>
   `;
   modalOverlay.classList.add('active');
+}
+
+
+// ==============================================================================
+// FASE 3: Autenticación real con Supabase Auth y gestión de public.perfiles
+// ==============================================================================
+
+const CLAVE_RETORNO_PENDIENTE = 'adartem_pending_return';
+const AVATAR_SVG_INVITADO = `
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+    <circle cx="12" cy="7" r="4"></circle>
+  </svg>
+`;
+
+/**
+ * Inicializa el cliente oficial @supabase/supabase-js solo con URL y anon key pública
+ */
+async function inicializarSupabaseAuth() {
+  const config = window.CONFIG || {};
+  const url = (config.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = (config.SUPABASE_ANON_KEY || '').trim();
+
+  if (!url || !key || !window.supabase || typeof window.supabase.createClient !== 'function') {
+    console.warn('[adArtem Auth] SDK de Supabase o configuración pública no disponibles.');
+    AppState.authReady = true;
+    return;
+  }
+
+  AppState.supabaseClient = window.supabase.createClient(url, key, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storageKey: 'adartem_supabase_auth'
+    }
+  });
+
+  // Escuchar cambios de sesión y evento PASSWORD_RECOVERY antes de leer la sesión inicial
+  AppState.supabaseClient.auth.onAuthStateChange(async (event, session) => {
+    AppState.session = session || null;
+    AppState.user = session ? session.user : null;
+
+    if (event === 'PASSWORD_RECOVERY') {
+      AppState.isRecoveryMode = true;
+      limpiarParametrosAuthEnURL('#recuperar');
+      actualizarBotonesCuenta();
+      AppState.currentScreen = 'recuperar';
+      mostrarPantalla('screen-recuperar');
+      renderizarPantallaRecuperar();
+      return;
+    }
+
+    if (event === 'SIGNED_OUT') {
+      AppState.perfil = null;
+      AppState.perfilDisciplinasIds = new Set();
+      AppState.isRecoveryMode = false;
+      actualizarBotonesCuenta();
+      return;
+    }
+
+    if (AppState.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION')) {
+      // Limpiar posibles tokens residuales tras confirmación de correo
+      if (tieneParametrosAuthEnURL()) {
+        const destinoLimpio = AppState.isRecoveryMode ? '#recuperar' : (AppState.pendingReturn ? AppState.pendingReturn.hash : '#perfil');
+        limpiarParametrosAuthEnURL(destinoLimpio);
+      }
+      await cargarPerfilUsuario(AppState.user);
+      actualizarBotonesCuenta();
+      if (AppState.currentScreen === 'perfil') {
+        poblarFormularioPerfil();
+      }
+    }
+  });
+
+  try {
+    const { data, error } = await AppState.supabaseClient.auth.getSession();
+    if (error) {
+      console.warn('[adArtem Auth] No se pudo recuperar la sesión activa.');
+    } else if (data && data.session) {
+      AppState.session = data.session;
+      AppState.user = data.session.user;
+      await cargarPerfilUsuario(AppState.user);
+    }
+  } catch (err) {
+    console.warn('[adArtem Auth] Error inesperado al recuperar la sesión.');
+  }
+
+  AppState.authReady = true;
+  actualizarBotonesCuenta();
+
+  // Si llegamos desde un enlace de confirmación de correo con sesión ya activa
+  if (tieneParametrosAuthEnURL() && AppState.user && !AppState.isRecoveryMode) {
+    limpiarParametrosAuthEnURL('#perfil');
+    procesarRutaHash();
+  } else if (tieneParametrosAuthEnURL() && !AppState.user && !AppState.isRecoveryMode) {
+    const esError = /(?:error_code|error_description|error)=/i.test(`${window.location.hash}${window.location.search}`);
+    limpiarParametrosAuthEnURL(esError ? '#login' : '#inicio');
+    await procesarRutaHash();
+    if (esError) {
+      mostrarFeedbackAuth('login-feedback', 'error', 'El enlace de verificación o recuperación ha caducado o no es válido. Solicita uno nuevo.');
+    }
+  }
+}
+
+function tieneParametrosAuthEnURL() {
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  return /(?:access_token|refresh_token|error_code|error_description|type=recovery|type=signup)=?/i.test(hash) ||
+         /(?:code|error_code|error_description|type=recovery)=/i.test(search);
+}
+
+function detectarCallbackAuthEnURL() {
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  if (/type=recovery/i.test(hash) || /type=recovery/i.test(search)) {
+    AppState.isRecoveryMode = true;
+    return true;
+  }
+  return tieneParametrosAuthEnURL();
+}
+
+function limpiarParametrosAuthEnURL(hashDestino = '#inicio') {
+  try {
+    const base = window.location.pathname || '/';
+    window.history.replaceState(null, document.title, `${base}${hashDestino}`);
+  } catch (e) {
+    // Fallback silencioso si history.replaceState no está disponible
+  }
+}
+
+/**
+ * Validaciones de formulario reutilizables
+ */
+function validarFormatoEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim());
+}
+
+function validarFortalezaPassword(password) {
+  const p = String(password || '');
+  if (p.length < 8) return 'La contraseña debe tener al menos 8 caracteres.';
+  if (!/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(p) || !/\d/.test(p)) {
+    return 'Incluye al menos una letra y un número.';
+  }
+  return '';
+}
+
+function traducirErrorAuth(error) {
+  const msg = String((error && error.message) || '').toLowerCase();
+  if (!msg) return 'Ha ocurrido un error. Inténtalo de nuevo en unos momentos.';
+  if (msg.includes('invalid login credentials')) {
+    return 'El correo o la contraseña no son correctos.';
+  }
+  if (msg.includes('email not confirmed')) {
+    return 'Tu correo aún no está confirmado. Revisa tu bandeja de entrada para activar la cuenta.';
+  }
+  if (msg.includes('rate limit') || msg.includes('too many requests') || msg.includes('email rate')) {
+    return 'Se han realizado demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.';
+  }
+  if (msg.includes('password should be at least') || msg.includes('weak password')) {
+    return 'La contraseña no cumple los requisitos mínimos de seguridad (mínimo 8 caracteres, letra y número).';
+  }
+  if (msg.includes('invalid email') || msg.includes('unable to validate email')) {
+    return 'Introduce una dirección de correo electrónico válida.';
+  }
+  if (msg.includes('same password') || msg.includes('new password should be different')) {
+    return 'La nueva contraseña debe ser diferente de la anterior.';
+  }
+  if (msg.includes('network') || msg.includes('failed to fetch')) {
+    return 'No hay conexión con el servicio de autenticación. Comprueba tu red e inténtalo de nuevo.';
+  }
+  if (msg.includes('signup is disabled')) {
+    return 'El registro de nuevas cuentas está deshabilitado temporalmente.';
+  }
+  if (msg.includes('expired') || msg.includes('otp_expired')) {
+    return 'El enlace ha caducado o ya no es válido. Solicita uno nuevo.';
+  }
+  return 'No se pudo completar la operación. Revisa los datos e inténtalo de nuevo.';
+}
+
+/**
+ * Helpers de UI para estados de carga, error y éxito
+ */
+function mostrarFeedbackAuth(idElemento, tipo, mensaje) {
+  const el = document.getElementById(idElemento);
+  if (!el) return;
+  if (!mensaje) {
+    el.style.display = 'none';
+    el.textContent = '';
+    el.className = 'auth-notice';
+    return;
+  }
+  const claseTipo = tipo === 'error'
+    ? 'auth-notice-error'
+    : (tipo === 'success' ? 'auth-notice-success' : 'auth-notice-info');
+  el.className = `auth-notice ${claseTipo}`;
+  el.textContent = mensaje;
+  el.style.display = 'block';
+}
+
+function establecerErrorCampo(idInput, idError, mensaje) {
+  const input = document.getElementById(idInput);
+  const errEl = document.getElementById(idError);
+  if (input) input.classList.toggle('input-error', Boolean(mensaje));
+  if (errEl) errEl.textContent = mensaje || '';
+}
+
+function limpiarErroresFormulario(pares) {
+  pares.forEach(([idInput, idError]) => establecerErrorCampo(idInput, idError, ''));
+}
+
+function establecerCargaBoton(idBoton, cargando, textoCargando, textoNormal) {
+  const btn = document.getElementById(idBoton);
+  if (!btn) return;
+  btn.disabled = Boolean(cargando);
+  if (cargando) {
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span class="btn-label">${escaparHTML(textoCargando)}</span>`;
+  } else {
+    btn.innerHTML = `<span class="btn-label">${escaparHTML(textoNormal)}</span>`;
+  }
+}
+
+function obtenerIniciales(nombre, email) {
+  const limpio = String(nombre || '').trim();
+  if (limpio) {
+    const partes = limpio.split(/\s+/).filter(Boolean);
+    if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
+    return limpio.slice(0, 2).toUpperCase();
+  }
+  const mailBase = String(email || '').split('@')[0] || 'AA';
+  return mailBase.slice(0, 2).toUpperCase();
+}
+
+function actualizarBotonesCuenta() {
+  const triggers = document.querySelectorAll('[data-account-trigger]');
+  const autenticado = Boolean(AppState.user);
+  const nombre = (AppState.perfil && AppState.perfil.nombre_completo) ||
+    (AppState.user && AppState.user.user_metadata && AppState.user.user_metadata.nombre_completo) || '';
+  const email = (AppState.user && AppState.user.email) || '';
+  const iniciales = autenticado ? obtenerIniciales(nombre, email) : '';
+  const primerNombre = nombre ? nombre.trim().split(/\s+/)[0] : '';
+
+  triggers.forEach(btn => {
+    const avatar = btn.querySelector('[data-account-avatar]');
+    const label = btn.querySelector('[data-account-label]');
+    if (avatar) {
+      avatar.classList.toggle('authenticated', autenticado);
+      avatar.innerHTML = autenticado ? escaparHTML(iniciales) : AVATAR_SVG_INVITADO;
+    }
+    if (label) {
+      label.textContent = autenticado ? (primerNombre || 'Mi perfil') : 'Entrar';
+    }
+    btn.setAttribute('aria-label', autenticado ? `Mi perfil (${nombre || email})` : 'Iniciar sesión o crear cuenta');
+  });
+}
+
+function actualizarDatalistCiudades() {
+  const dl = document.getElementById('adartem-ciudades-datalist');
+  if (!dl) return;
+  const ciudades = obtenerCiudadesDisponibles();
+  if (!ciudades.length) return;
+  dl.innerHTML = ciudades.map(c => `<option value="${escaparHTML(c)}"></option>`).join('');
+}
+
+/**
+ * Retorno al destino original después de autenticarse
+ */
+function guardarRetornoPendiente(destino) {
+  if (!destino || !destino.hash) return;
+  AppState.pendingReturn = destino;
+  try {
+    sessionStorage.setItem(CLAVE_RETORNO_PENDIENTE, JSON.stringify(destino));
+  } catch (e) {
+    // Fallback en memoria si sessionStorage está bloqueado
+  }
+}
+
+function recuperarRetornoPendiente() {
+  try {
+    const raw = sessionStorage.getItem(CLAVE_RETORNO_PENDIENTE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.hash === 'string') {
+        AppState.pendingReturn = parsed;
+      }
+    }
+  } catch (e) {
+    AppState.pendingReturn = null;
+  }
+}
+
+function limpiarRetornoPendiente() {
+  AppState.pendingReturn = null;
+  try {
+    sessionStorage.removeItem(CLAVE_RETORNO_PENDIENTE);
+  } catch (e) {
+    // Silencioso
+  }
+}
+
+function requerirAutenticacion(opciones = {}) {
+  const hashDestino = opciones.hash || AppState.ultimoHashPublico || '#inicio';
+  guardarRetornoPendiente({
+    hash: hashDestino,
+    actionType: opciones.actionType || 'accion',
+    actionLabel: opciones.actionLabel || 'continuar con esta acción',
+    spaceId: opciones.spaceId || null
+  });
+  navegarA('#login');
+}
+
+function completarRetornoAutenticacion() {
+  const retorno = AppState.pendingReturn;
+  limpiarRetornoPendiente();
+
+  if (retorno && retorno.hash && !['#login', '#registro', '#recuperar'].includes(retorno.hash)) {
+    if (retorno.actionType === 'guardar' || retorno.actionType === 'seguir' || retorno.actionType === 'alertas') {
+      mostrarToast(`Sesión iniciada. Vuelves a tu destino (persistencia de ${retorno.actionType} en Fase 4).`);
+    } else {
+      mostrarToast('Sesión iniciada correctamente.');
+    }
+    navegarA(retorno.hash);
+    return;
+  }
+
+  mostrarToast('Sesión iniciada correctamente.');
+  navegarA('#perfil');
+}
+
+/**
+ * Carga y sincronización real de public.perfiles (+ public.perfiles_disciplinas si existe)
+ */
+async function cargarPerfilUsuario(user) {
+  if (!AppState.supabaseClient || !user) return null;
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('perfiles')
+      .select('id, email, nombre_completo, ciudad_residencia, biografia, created_at')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[adArtem Perfil] Error al leer public.perfiles:', error.code || error.message);
+      return null;
+    }
+
+    let perfilActual = data;
+
+    // Respaldo: si el trigger on_auth_user_created aún no está instalado, crear fila propia al primer login
+    if (!perfilActual) {
+      const meta = user.user_metadata || {};
+      const nuevoPerfil = {
+        id: user.id,
+        email: user.email || null,
+        nombre_completo: (meta.nombre_completo || '').trim() || null,
+        ciudad_residencia: (meta.ciudad_residencia || '').trim() || null,
+        biografia: (meta.biografia || '').trim() || null
+      };
+
+      const { data: creado, error: errInsert } = await AppState.supabaseClient
+        .from('perfiles')
+        .upsert(nuevoPerfil, { onConflict: 'id' })
+        .select('id, email, nombre_completo, ciudad_residencia, biografia, created_at')
+        .single();
+
+      if (errInsert) {
+        console.warn('[adArtem Perfil] No se pudo inicializar el perfil:', errInsert.code || errInsert.message);
+      } else {
+        perfilActual = creado;
+      }
+    }
+
+    AppState.perfil = perfilActual || {
+      id: user.id,
+      email: user.email || '',
+      nombre_completo: (user.user_metadata && user.user_metadata.nombre_completo) || '',
+      ciudad_residencia: (user.user_metadata && user.user_metadata.ciudad_residencia) || '',
+      biografia: (user.user_metadata && user.user_metadata.biografia) || ''
+    };
+
+    // Cargar disciplinas del perfil si la tabla puente está creada en Supabase
+    await cargarDisciplinasPerfil(user.id);
+    return AppState.perfil;
+  } catch (err) {
+    console.warn('[adArtem Perfil] Error inesperado al cargar perfil.');
+    return null;
+  }
+}
+
+async function cargarDisciplinasPerfil(perfilId) {
+  if (!AppState.supabaseClient || !perfilId) return;
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('perfiles_disciplinas')
+      .select('disciplina_id')
+      .eq('perfil_id', perfilId);
+
+    if (error) {
+      const msg = String(error.message || '').toLowerCase();
+      if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('perfiles_disciplinas') || msg.includes('could not find')) {
+        AppState.perfilDisciplinasDisponible = false;
+      }
+      return;
+    }
+
+    AppState.perfilDisciplinasDisponible = true;
+    AppState.perfilDisciplinasIds = new Set((data || []).map(row => row.disciplina_id));
+  } catch (err) {
+    AppState.perfilDisciplinasDisponible = false;
+  }
+}
+
+async function sincronizarDisciplinasPerfil(perfilId, idsDeseadosSet) {
+  if (!AppState.supabaseClient || !perfilId || !AppState.perfilDisciplinasDisponible) {
+    return { ok: false, pendienteMigracion: true };
+  }
+
+  const actuales = AppState.perfilDisciplinasIds || new Set();
+  const aInsertar = [...idsDeseadosSet].filter(id => !actuales.has(id));
+  const aEliminar = [...actuales].filter(id => !idsDeseadosSet.has(id));
+
+  if (aEliminar.length > 0) {
+    const { error: errDel } = await AppState.supabaseClient
+      .from('perfiles_disciplinas')
+      .delete()
+      .eq('perfil_id', perfilId)
+      .in('disciplina_id', aEliminar);
+    if (errDel) return { ok: false, error: errDel };
+  }
+
+  if (aInsertar.length > 0) {
+    const filas = aInsertar.map(disciplina_id => ({ perfil_id: perfilId, disciplina_id }));
+    const { error: errIns } = await AppState.supabaseClient
+      .from('perfiles_disciplinas')
+      .insert(filas);
+    if (errIns) return { ok: false, error: errIns };
+  }
+
+  AppState.perfilDisciplinasIds = new Set(idsDeseadosSet);
+  return { ok: true };
+}
+
+/**
+ * Renderizado de pantallas de Autenticación y Perfil
+ */
+function renderizarPantallaLogin() {
+  limpiarErroresFormulario([
+    ['login-email', 'login-email-error'],
+    ['login-password', 'login-password-error']
+  ]);
+  mostrarFeedbackAuth('login-feedback', null, '');
+
+  const banner = document.getElementById('login-return-banner');
+  if (banner) {
+    if (AppState.pendingReturn && AppState.pendingReturn.actionLabel) {
+      banner.textContent = `Inicia sesión para ${AppState.pendingReturn.actionLabel}. Al entrar volverás automáticamente al punto donde estabas.`;
+      banner.style.display = 'block';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+
+  // Galería destacada real desde Supabase (Figma 128:625)
+  const featuredSection = document.getElementById('login-featured-section');
+  const featuredCard = document.getElementById('login-featured-card');
+  const destacado = (AppState.espacios || [])[0];
+  if (featuredSection && featuredCard && destacado) {
+    featuredSection.style.display = 'flex';
+    featuredCard.innerHTML = `
+      <img src="${escaparHTML(destacado.imagen)}" alt="${escaparHTML(destacado.nombre)}" class="auth-featured-card-img">
+      <div class="auth-featured-card-info">
+        <div class="auth-featured-card-name">${escaparHTML(destacado.nombre)}</div>
+        <div class="auth-featured-card-meta">${escaparHTML(destacado.ciudad)} · ${escaparHTML(destacado.subtipo || destacado.tipo)}</div>
+        <div class="auth-featured-card-desc">Espacios que esperan conocer tu obra.</div>
+      </div>
+    `;
+    const abrirDestacado = () => navegarA(`#ficha?id=${encodeURIComponent(destacado.id)}`);
+    featuredCard.onclick = abrirDestacado;
+    featuredCard.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        abrirDestacado();
+      }
+    };
+  } else if (featuredSection) {
+    featuredSection.style.display = 'none';
+  }
+}
+
+function renderizarPantallaRegistro() {
+  mostrarFeedbackAuth('registro-feedback', null, '');
+  const form = document.getElementById('registro-form');
+  const successPanel = document.getElementById('registro-success-panel');
+  const footerSwitch = document.getElementById('registro-footer-login');
+  if (form) form.style.display = 'flex';
+  if (successPanel) successPanel.style.display = 'none';
+  if (footerSwitch) footerSwitch.style.display = 'flex';
+
+  actualizarVistaPasoRegistro(AppState.registroStep);
+  renderizarCheckboxesDisciplina(
+    document.getElementById('registro-disciplinas-list'),
+    AppState.registroDisciplinasIds
+  );
+}
+
+function actualizarVistaPasoRegistro(paso) {
+  AppState.registroStep = paso === 2 ? 2 : 1;
+  const step1 = document.getElementById('registro-step-1');
+  const step2 = document.getElementById('registro-step-2');
+  const title = document.getElementById('registro-title');
+  const subtitle = document.getElementById('registro-subtitle');
+  const footerSwitch = document.getElementById('registro-footer-login');
+
+  if (step1) step1.classList.toggle('active', AppState.registroStep === 1);
+  if (step2) step2.classList.toggle('active', AppState.registroStep === 2);
+  if (title) {
+    title.textContent = AppState.registroStep === 1 ? 'Regístrate' : 'Preferencias';
+  }
+  if (subtitle) {
+    subtitle.textContent = AppState.registroStep === 1
+      ? 'Dale un nuevo lugar a tu arte. Crea tu cuenta y descubre oportunidades cerca de ti.'
+      : 'Configura tus intereses para recibir recomendaciones relevantes en tu perfil.';
+  }
+  if (footerSwitch) {
+    footerSwitch.style.display = AppState.registroStep === 1 ? 'flex' : 'none';
+  }
+}
+
+function renderizarPantallaRecuperar() {
+  mostrarFeedbackAuth('recuperar-feedback', null, '');
+  limpiarErroresFormulario([
+    ['recuperar-email', 'recuperar-email-error'],
+    ['recuperar-new-password', 'recuperar-new-password-error'],
+    ['recuperar-confirm-password', 'recuperar-confirm-password-error']
+  ]);
+
+  const title = document.getElementById('recuperar-title');
+  const subtitle = document.getElementById('recuperar-subtitle');
+  const requestForm = document.getElementById('recuperar-request-form');
+  const resetForm = document.getElementById('recuperar-reset-form');
+  const donePanel = document.getElementById('recuperar-done-panel');
+
+  if (donePanel) donePanel.style.display = 'none';
+
+  if (AppState.isRecoveryMode) {
+    if (title) title.textContent = 'Nueva contraseña';
+    if (subtitle) subtitle.textContent = 'Introduce tu nueva contraseña segura para volver a acceder a adArtem.';
+    if (requestForm) requestForm.style.display = 'none';
+    if (resetForm) resetForm.style.display = 'flex';
+  } else {
+    if (title) title.textContent = 'Recuperar contraseña';
+    if (subtitle) subtitle.textContent = 'Introduce tu correo electrónico y te enviaremos instrucciones para restablecer el acceso.';
+    if (requestForm) requestForm.style.display = 'flex';
+    if (resetForm) resetForm.style.display = 'none';
+  }
+}
+
+async function renderizarPantallaPerfil() {
+  mostrarFeedbackAuth('perfil-feedback', null, '');
+  limpiarErroresFormulario([['perfil-nombre', 'perfil-nombre-error']]);
+
+  if (AppState.user) {
+    await cargarPerfilUsuario(AppState.user);
+  }
+  poblarFormularioPerfil();
+  actualizarBotonesCuenta();
+}
+
+function poblarFormularioPerfil() {
+  if (!AppState.user) return;
+  const perfil = AppState.perfil || {};
+  const email = perfil.email || AppState.user.email || '';
+  const nombre = perfil.nombre_completo || '';
+  const ciudad = perfil.ciudad_residencia || '';
+  const bio = perfil.biografia || '';
+
+  const avatar = document.getElementById('perfil-avatar-large');
+  if (avatar) avatar.textContent = obtenerIniciales(nombre, email);
+
+  const displayName = document.getElementById('perfil-display-name');
+  if (displayName) displayName.textContent = nombre || 'Artista en adArtem';
+
+  const displayEmail = document.getElementById('perfil-display-email');
+  if (displayEmail) displayEmail.textContent = email;
+
+  const emailBadge = document.getElementById('perfil-email-status-badge');
+  if (emailBadge) {
+    const confirmado = Boolean(AppState.user.email_confirmed_at);
+    emailBadge.textContent = confirmado ? 'Correo verificado' : 'Pendiente de verificar';
+    emailBadge.className = `badge ${confirmado ? 'badge-subtle' : 'badge-gold'}`;
+  }
+
+  const ciudadBadge = document.getElementById('perfil-ciudad-badge');
+  if (ciudadBadge) {
+    if (ciudad) {
+      ciudadBadge.textContent = ciudad;
+      ciudadBadge.style.display = 'inline-flex';
+    } else {
+      ciudadBadge.style.display = 'none';
+    }
+  }
+
+  const inputNombre = document.getElementById('perfil-nombre');
+  const inputCiudad = document.getElementById('perfil-ciudad');
+  const inputBio = document.getElementById('perfil-bio');
+  const inputEmail = document.getElementById('perfil-email-readonly');
+
+  if (inputNombre) inputNombre.value = nombre;
+  if (inputCiudad) inputCiudad.value = ciudad;
+  if (inputBio) inputBio.value = bio;
+  if (inputEmail) inputEmail.value = email;
+
+  renderizarCheckboxesDisciplina(
+    document.getElementById('perfil-disciplinas-list'),
+    AppState.perfilDisciplinasIds
+  );
+
+  const notaDisc = document.getElementById('perfil-disciplinas-note');
+  if (notaDisc) {
+    if (!AppState.perfilDisciplinasDisponible) {
+      notaDisc.textContent = 'Nota: ejecuta datos/migracion_fase3_auth.sql en Supabase para guardar tus disciplinas en public.perfiles_disciplinas.';
+      notaDisc.style.display = 'block';
+    } else {
+      notaDisc.textContent = '';
+      notaDisc.style.display = 'none';
+    }
+  }
+}
+
+function alternarEdicionPerfil(mostrar) {
+  const panel = document.getElementById('perfil-edit-section');
+  const btn = document.getElementById('perfil-toggle-edit-btn');
+  if (!panel || !btn) return;
+  const abrir = typeof mostrar === 'boolean' ? mostrar : panel.style.display === 'none';
+  panel.style.display = abrir ? 'block' : 'none';
+  btn.setAttribute('aria-expanded', String(abrir));
+  if (abrir) {
+    const inputNombre = document.getElementById('perfil-nombre');
+    if (inputNombre) inputNombre.focus();
+  }
+}
+
+function renderizarCheckboxesDisciplina(contenedor, setSeleccionadas) {
+  if (!contenedor) return;
+  const catalogo = obtenerCatalogoDisciplinas();
+  contenedor.innerHTML = catalogo.map(disc => {
+    const activo = setSeleccionadas.has(disc.id);
+    return `
+      <label class="prefs-checkbox-row">
+        <input type="checkbox" class="auth-checkbox" data-disc-id="${escaparHTML(disc.id)}" ${activo ? 'checked' : ''}>
+        <span>${escaparHTML(disc.nombre)}</span>
+      </label>
+    `;
+  }).join('');
+
+  contenedor.querySelectorAll('[data-disc-id]').forEach(checkbox => {
+    checkbox.addEventListener('change', () => {
+      const id = checkbox.getAttribute('data-disc-id');
+      if (checkbox.checked) {
+        setSeleccionadas.add(id);
+      } else {
+        setSeleccionadas.delete(id);
+      }
+    });
+  });
+}
+
+/**
+ * Handlers de formularios Auth y Perfil
+ */
+function validarPaso1Registro() {
+  const nombre = (document.getElementById('registro-nombre').value || '').trim();
+  const email = (document.getElementById('registro-email').value || '').trim();
+  const password = document.getElementById('registro-password').value || '';
+  const confirm = document.getElementById('registro-password-confirm').value || '';
+  const terminos = document.getElementById('registro-terminos');
+
+  let valido = true;
+  limpiarErroresFormulario([
+    ['registro-nombre', 'registro-nombre-error'],
+    ['registro-email', 'registro-email-error'],
+    ['registro-password', 'registro-password-error'],
+    ['registro-password-confirm', 'registro-password-confirm-error'],
+    ['registro-terminos', 'registro-terminos-error']
+  ]);
+
+  if (!nombre) {
+    establecerErrorCampo('registro-nombre', 'registro-nombre-error', 'Introduce tu nombre y apellidos.');
+    valido = false;
+  }
+
+  if (!email) {
+    establecerErrorCampo('registro-email', 'registro-email-error', 'Introduce tu correo electrónico.');
+    valido = false;
+  } else if (!validarFormatoEmail(email)) {
+    establecerErrorCampo('registro-email', 'registro-email-error', 'El formato del correo no es válido.');
+    valido = false;
+  }
+
+  const errPass = validarFortalezaPassword(password);
+  if (!password) {
+    establecerErrorCampo('registro-password', 'registro-password-error', 'Crea una contraseña segura.');
+    valido = false;
+  } else if (errPass) {
+    establecerErrorCampo('registro-password', 'registro-password-error', errPass);
+    valido = false;
+  }
+
+  if (!confirm) {
+    establecerErrorCampo('registro-password-confirm', 'registro-password-confirm-error', 'Confirma tu contraseña.');
+    valido = false;
+  } else if (password !== confirm) {
+    establecerErrorCampo('registro-password-confirm', 'registro-password-confirm-error', 'Las contraseñas no coinciden.');
+    valido = false;
+  }
+
+  if (terminos && !terminos.checked) {
+    establecerErrorCampo('registro-terminos', 'registro-terminos-error', 'Debes aceptar los términos de uso y la política de privacidad.');
+    valido = false;
+  }
+
+  return valido;
+}
+
+async function manejarLogin(e) {
+  e.preventDefault();
+  if (AppState.authBusy.login) return;
+
+  mostrarFeedbackAuth('login-feedback', null, '');
+  limpiarErroresFormulario([
+    ['login-email', 'login-email-error'],
+    ['login-password', 'login-password-error']
+  ]);
+
+  const email = (document.getElementById('login-email').value || '').trim();
+  const password = document.getElementById('login-password').value || '';
+
+  let valido = true;
+  if (!email) {
+    establecerErrorCampo('login-email', 'login-email-error', 'Introduce tu correo electrónico.');
+    valido = false;
+  } else if (!validarFormatoEmail(email)) {
+    establecerErrorCampo('login-email', 'login-email-error', 'El formato del correo no es válido.');
+    valido = false;
+  }
+  if (!password) {
+    establecerErrorCampo('login-password', 'login-password-error', 'Introduce tu contraseña.');
+    valido = false;
+  }
+  if (!valido) return;
+
+  if (!AppState.supabaseClient) {
+    mostrarFeedbackAuth('login-feedback', 'error', 'No se pudo inicializar la conexión con Supabase Auth.');
+    return;
+  }
+
+  AppState.authBusy.login = true;
+  establecerCargaBoton('login-submit-btn', true, 'Entrando...', 'Iniciar sesión');
+
+  try {
+    const { data, error } = await AppState.supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) {
+      mostrarFeedbackAuth('login-feedback', 'error', traducirErrorAuth(error));
+      return;
+    }
+
+    if (data && data.session) {
+      AppState.session = data.session;
+      AppState.user = data.session.user;
+      await cargarPerfilUsuario(AppState.user);
+      actualizarBotonesCuenta();
+      const inputPass = document.getElementById('login-password');
+      if (inputPass) inputPass.value = '';
+      completarRetornoAutenticacion();
+    }
+  } catch (err) {
+    mostrarFeedbackAuth('login-feedback', 'error', 'Error de conexión. Inténtalo de nuevo.');
+  } finally {
+    AppState.authBusy.login = false;
+    establecerCargaBoton('login-submit-btn', false, 'Entrando...', 'Iniciar sesión');
+  }
+}
+
+async function manejarRegistro(e) {
+  e.preventDefault();
+  if (AppState.authBusy.registro) return;
+
+  mostrarFeedbackAuth('registro-feedback', null, '');
+
+  if (AppState.registroStep === 1) {
+    if (validarPaso1Registro()) {
+      actualizarVistaPasoRegistro(2);
+    }
+    return;
+  }
+
+  // Revalidar paso 1 en silencio por si se alteró
+  if (!validarPaso1Registro()) {
+    actualizarVistaPasoRegistro(1);
+    return;
+  }
+
+  limpiarErroresFormulario([
+    ['registro-ciudad', 'registro-ciudad-error']
+  ]);
+
+  const email = (document.getElementById('registro-email').value || '').trim();
+  const password = document.getElementById('registro-password').value || '';
+  const nombre = (document.getElementById('registro-nombre').value || '').trim();
+  const ciudad = (document.getElementById('registro-ciudad').value || '').trim();
+  const bio = (document.getElementById('registro-bio').value || '').trim();
+
+  if (!ciudad) {
+    establecerErrorCampo('registro-ciudad', 'registro-ciudad-error', 'Indica tu ciudad o ubicación.');
+    return;
+  }
+
+  if (!AppState.supabaseClient) {
+    mostrarFeedbackAuth('registro-feedback', 'error', 'No se pudo inicializar la conexión con Supabase Auth.');
+    return;
+  }
+
+  AppState.authBusy.registro = true;
+  establecerCargaBoton('registro-submit-btn', true, 'Creando cuenta...', 'Aceptar preferencias');
+
+  try {
+    const emailRedirectTo = `${window.location.origin}/#perfil`;
+    const { data, error } = await AppState.supabaseClient.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo,
+        data: {
+          nombre_completo: nombre,
+          ciudad_residencia: ciudad,
+          biografia: bio
+        }
+      }
+    });
+
+    if (error) {
+      mostrarFeedbackAuth('registro-feedback', 'error', traducirErrorAuth(error));
+      return;
+    }
+
+    // Caso A: sesión creada inmediatamente (si mailer_autoconfirm estuviera activo)
+    if (data && data.session) {
+      AppState.session = data.session;
+      AppState.user = data.session.user;
+      await cargarPerfilUsuario(AppState.user);
+      if (AppState.registroDisciplinasIds.size > 0 && AppState.perfilDisciplinasDisponible) {
+        await sincronizarDisciplinasPerfil(AppState.user.id, AppState.registroDisciplinasIds);
+      }
+      actualizarBotonesCuenta();
+      limpiarFormularioRegistro();
+      completarRetornoAutenticacion();
+      return;
+    }
+
+    // Caso B: confirmación de correo requerida (o correo ya existente sin enumeración)
+    const form = document.getElementById('registro-form');
+    const successPanel = document.getElementById('registro-success-panel');
+    const footerSwitch = document.getElementById('registro-footer-login');
+    const successTitle = document.getElementById('registro-success-title');
+    const successText = document.getElementById('registro-success-text');
+
+    if (form) form.style.display = 'none';
+    if (footerSwitch) footerSwitch.style.display = 'none';
+    if (successPanel) successPanel.style.display = 'flex';
+    if (successTitle) successTitle.textContent = 'Revisa tu correo electrónico';
+    if (successText) {
+      successText.textContent = `Si ${email} no estaba registrado previamente, hemos enviado un enlace de confirmación. Ábrelo para activar tu cuenta y volver a iniciar sesión.`;
+    }
+    limpiarFormularioRegistro();
+  } catch (err) {
+    mostrarFeedbackAuth('registro-feedback', 'error', 'Error de conexión al crear la cuenta. Inténtalo de nuevo.');
+  } finally {
+    AppState.authBusy.registro = false;
+    establecerCargaBoton('registro-submit-btn', false, 'Creando cuenta...', 'Aceptar preferencias');
+  }
+}
+
+function limpiarFormularioRegistro() {
+  const form = document.getElementById('registro-form');
+  if (form) form.reset();
+  AppState.registroStep = 1;
+  AppState.registroDisciplinasIds = new Set();
+}
+
+async function manejarSolicitudRecuperacion(e) {
+  e.preventDefault();
+  if (AppState.authBusy.recuperarRequest) return;
+
+  mostrarFeedbackAuth('recuperar-feedback', null, '');
+  limpiarErroresFormulario([['recuperar-email', 'recuperar-email-error']]);
+
+  const email = (document.getElementById('recuperar-email').value || '').trim();
+  if (!email) {
+    establecerErrorCampo('recuperar-email', 'recuperar-email-error', 'Introduce tu correo electrónico.');
+    return;
+  }
+  if (!validarFormatoEmail(email)) {
+    establecerErrorCampo('recuperar-email', 'recuperar-email-error', 'El formato del correo no es válido.');
+    return;
+  }
+
+  if (!AppState.supabaseClient) {
+    mostrarFeedbackAuth('recuperar-feedback', 'error', 'No se pudo inicializar la conexión con Supabase Auth.');
+    return;
+  }
+
+  AppState.authBusy.recuperarRequest = true;
+  establecerCargaBoton('recuperar-request-btn', true, 'Enviando...', 'Enviar instrucciones');
+
+  try {
+    const redirectTo = `${window.location.origin}/#recuperar`;
+    const { error } = await AppState.supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) {
+      const msg = String(error.message || '').toLowerCase();
+      if (msg.includes('rate limit') || msg.includes('too many requests')) {
+        mostrarFeedbackAuth('recuperar-feedback', 'error', traducirErrorAuth(error));
+        return;
+      }
+      if (msg.includes('network') || msg.includes('failed to fetch')) {
+        mostrarFeedbackAuth('recuperar-feedback', 'error', traducirErrorAuth(error));
+        return;
+      }
+    }
+
+    // Respuesta neutra para no revelar si el correo existe en el sistema
+    mostrarFeedbackAuth(
+      'recuperar-feedback',
+      'success',
+      'Si existe una cuenta asociada a ese correo, recibirás instrucciones para restablecer tu contraseña. Revisa también tu carpeta de spam.'
+    );
+  } catch (err) {
+    mostrarFeedbackAuth('recuperar-feedback', 'error', 'Error de conexión. Inténtalo de nuevo.');
+  } finally {
+    AppState.authBusy.recuperarRequest = false;
+    establecerCargaBoton('recuperar-request-btn', false, 'Enviando...', 'Enviar instrucciones');
+  }
+}
+
+async function manejarCambioPassword(e) {
+  e.preventDefault();
+  if (AppState.authBusy.recuperarReset) return;
+
+  mostrarFeedbackAuth('recuperar-feedback', null, '');
+  limpiarErroresFormulario([
+    ['recuperar-new-password', 'recuperar-new-password-error'],
+    ['recuperar-confirm-password', 'recuperar-confirm-password-error']
+  ]);
+
+  const newPassword = document.getElementById('recuperar-new-password').value || '';
+  const confirmPassword = document.getElementById('recuperar-confirm-password').value || '';
+
+  let valido = true;
+  const errPass = validarFortalezaPassword(newPassword);
+  if (!newPassword) {
+    establecerErrorCampo('recuperar-new-password', 'recuperar-new-password-error', 'Introduce tu nueva contraseña.');
+    valido = false;
+  } else if (errPass) {
+    establecerErrorCampo('recuperar-new-password', 'recuperar-new-password-error', errPass);
+    valido = false;
+  }
+
+  if (!confirmPassword) {
+    establecerErrorCampo('recuperar-confirm-password', 'recuperar-confirm-password-error', 'Confirma tu nueva contraseña.');
+    valido = false;
+  } else if (newPassword !== confirmPassword) {
+    establecerErrorCampo('recuperar-confirm-password', 'recuperar-confirm-password-error', 'Las contraseñas no coinciden.');
+    valido = false;
+  }
+  if (!valido) return;
+
+  if (!AppState.supabaseClient) {
+    mostrarFeedbackAuth('recuperar-feedback', 'error', 'No se pudo inicializar la conexión con Supabase Auth.');
+    return;
+  }
+
+  AppState.authBusy.recuperarReset = true;
+  establecerCargaBoton('recuperar-reset-btn', true, 'Guardando...', 'Guardar nueva contraseña');
+
+  try {
+    const { error } = await AppState.supabaseClient.auth.updateUser({ password: newPassword });
+    if (error) {
+      mostrarFeedbackAuth('recuperar-feedback', 'error', traducirErrorAuth(error));
+      return;
+    }
+
+    AppState.isRecoveryMode = false;
+    await AppState.supabaseClient.auth.signOut();
+    AppState.session = null;
+    AppState.user = null;
+    AppState.perfil = null;
+    actualizarBotonesCuenta();
+
+    const resetForm = document.getElementById('recuperar-reset-form');
+    const donePanel = document.getElementById('recuperar-done-panel');
+    if (resetForm) {
+      resetForm.reset();
+      resetForm.style.display = 'none';
+    }
+    if (donePanel) donePanel.style.display = 'flex';
+  } catch (err) {
+    mostrarFeedbackAuth('recuperar-feedback', 'error', 'Error de conexión al actualizar la contraseña.');
+  } finally {
+    AppState.authBusy.recuperarReset = false;
+    establecerCargaBoton('recuperar-reset-btn', false, 'Guardando...', 'Guardar nueva contraseña');
+  }
+}
+
+async function manejarGuardarPerfil(e) {
+  e.preventDefault();
+  if (AppState.authBusy.perfil || !AppState.user) return;
+
+  mostrarFeedbackAuth('perfil-feedback', null, '');
+  limpiarErroresFormulario([['perfil-nombre', 'perfil-nombre-error']]);
+
+  const nombre = (document.getElementById('perfil-nombre').value || '').trim();
+  const ciudad = (document.getElementById('perfil-ciudad').value || '').trim();
+  const bio = (document.getElementById('perfil-bio').value || '').trim();
+
+  if (!nombre) {
+    establecerErrorCampo('perfil-nombre', 'perfil-nombre-error', 'El nombre completo es obligatorio.');
+    return;
+  }
+
+  AppState.authBusy.perfil = true;
+  establecerCargaBoton('perfil-save-btn', true, 'Guardando...', 'Guardar cambios');
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('perfiles')
+      .upsert(
+        {
+          id: AppState.user.id,
+          email: AppState.user.email || null,
+          nombre_completo: nombre,
+          ciudad_residencia: ciudad || null,
+          biografia: bio || null
+        },
+        { onConflict: 'id' }
+      )
+      .select('id, email, nombre_completo, ciudad_residencia, biografia, created_at')
+      .single();
+
+    if (error) {
+      mostrarFeedbackAuth('perfil-feedback', 'error', 'No se pudieron guardar los cambios en tu perfil. Comprueba los permisos RLS en Supabase.');
+      return;
+    }
+
+    AppState.perfil = data;
+    let avisoDisciplinas = '';
+    if (AppState.perfilDisciplinasDisponible) {
+      const resDisc = await sincronizarDisciplinasPerfil(AppState.user.id, AppState.perfilDisciplinasIds);
+      if (!resDisc.ok && !resDisc.pendienteMigracion) {
+        avisoDisciplinas = ' (no se pudieron sincronizar las disciplinas).';
+      }
+    } else {
+      avisoDisciplinas = ' (las disciplinas requieren ejecutar migracion_fase3_auth.sql).';
+    }
+
+    poblarFormularioPerfil();
+    actualizarBotonesCuenta();
+    alternarEdicionPerfil(false);
+    mostrarFeedbackAuth('perfil-feedback', 'success', `Cambios guardados correctamente en tu perfil${avisoDisciplinas}`);
+    mostrarToast('Perfil actualizado en Supabase');
+  } catch (err) {
+    mostrarFeedbackAuth('perfil-feedback', 'error', 'Error de conexión al guardar tu perfil.');
+  } finally {
+    AppState.authBusy.perfil = false;
+    establecerCargaBoton('perfil-save-btn', false, 'Guardando...', 'Guardar cambios');
+  }
+}
+
+async function manejarCerrarSesion() {
+  if (AppState.authBusy.logout) return;
+  AppState.authBusy.logout = true;
+  establecerCargaBoton('perfil-logout-btn', true, 'Cerrando sesión...', 'Cerrar sesión');
+
+  try {
+    if (AppState.supabaseClient) {
+      await AppState.supabaseClient.auth.signOut();
+    }
+    AppState.session = null;
+    AppState.user = null;
+    AppState.perfil = null;
+    AppState.perfilDisciplinasIds = new Set();
+    AppState.isRecoveryMode = false;
+    limpiarRetornoPendiente();
+    actualizarBotonesCuenta();
+    mostrarToast('Sesión cerrada correctamente');
+    navegarA('#inicio');
+  } catch (err) {
+    mostrarToast('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+  } finally {
+    AppState.authBusy.logout = false;
+    establecerCargaBoton('perfil-logout-btn', false, 'Cerrando sesión...', 'Cerrar sesión');
+  }
+}
+
+/**
+ * Enlace de eventos de todas las pantallas de Autenticación y Perfil
+ */
+function configurarEventosAuth() {
+  // Botones de cuenta en cabeceras públicas
+  document.querySelectorAll('[data-account-trigger]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (AppState.user) {
+        navegarA('#perfil');
+      } else {
+        requerirAutenticacion({
+          hash: '#perfil',
+          actionType: 'perfil',
+          actionLabel: 'acceder a tu perfil personal'
+        });
+      }
+    });
+  });
+
+  // Botones Mostrar / Ocultar contraseña (iconos ojo Figma)
+  document.querySelectorAll('[data-toggle-password]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-toggle-password');
+      const input = document.getElementById(targetId);
+      if (!input) return;
+      const esPassword = input.type === 'password';
+      input.type = esPassword ? 'text' : 'password';
+      const iconEyeOff = btn.querySelector('.icon-eye-off');
+      const iconEye = btn.querySelector('.icon-eye');
+      if (iconEyeOff) iconEyeOff.style.display = esPassword ? 'none' : 'block';
+      if (iconEye) iconEye.style.display = esPassword ? 'block' : 'none';
+      btn.setAttribute('aria-pressed', String(esPassword));
+      btn.setAttribute('aria-label', esPassword ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    });
+  });
+
+  // Navegación Login
+  const loginBackBtn = document.getElementById('login-back-btn');
+  if (loginBackBtn) {
+    loginBackBtn.addEventListener('click', () => {
+      navegarA(AppState.ultimoHashPublico || '#inicio');
+    });
+  }
+  const loginToRegistroBtn = document.getElementById('login-to-registro-btn');
+  if (loginToRegistroBtn) {
+    loginToRegistroBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      navegarA('#registro');
+    });
+  }
+  const loginForm = document.getElementById('login-form');
+  if (loginForm) loginForm.addEventListener('submit', manejarLogin);
+
+  // Navegación Registro (2 pasos conservando datos)
+  const registroBackBtn = document.getElementById('registro-back-btn');
+  if (registroBackBtn) {
+    registroBackBtn.addEventListener('click', () => {
+      if (AppState.registroStep === 2) {
+        actualizarVistaPasoRegistro(1);
+      } else {
+        navegarA('#login');
+      }
+    });
+  }
+  const registroNextBtn = document.getElementById('registro-next-btn');
+  if (registroNextBtn) {
+    registroNextBtn.addEventListener('click', () => {
+      mostrarFeedbackAuth('registro-feedback', null, '');
+      if (validarPaso1Registro()) {
+        actualizarVistaPasoRegistro(2);
+      }
+    });
+  }
+  const registroPrevBtn = document.getElementById('registro-prev-btn');
+  if (registroPrevBtn) {
+    registroPrevBtn.addEventListener('click', () => {
+      mostrarFeedbackAuth('registro-feedback', null, '');
+      actualizarVistaPasoRegistro(1);
+    });
+  }
+  const registroSuccessLoginBtn = document.getElementById('registro-success-login-btn');
+  if (registroSuccessLoginBtn) {
+    registroSuccessLoginBtn.addEventListener('click', () => navegarA('#login'));
+  }
+  const registroForm = document.getElementById('registro-form');
+  if (registroForm) registroForm.addEventListener('submit', manejarRegistro);
+
+  // Navegación Recuperación de contraseña
+  const recuperarBackBtn = document.getElementById('recuperar-back-btn');
+  if (recuperarBackBtn) {
+    recuperarBackBtn.addEventListener('click', () => {
+      AppState.isRecoveryMode = false;
+      navegarA('#login');
+    });
+  }
+  const recuperarRequestForm = document.getElementById('recuperar-request-form');
+  if (recuperarRequestForm) recuperarRequestForm.addEventListener('submit', manejarSolicitudRecuperacion);
+  const recuperarResetForm = document.getElementById('recuperar-reset-form');
+  if (recuperarResetForm) recuperarResetForm.addEventListener('submit', manejarCambioPassword);
+  const recuperarGoLoginBtn = document.getElementById('recuperar-go-login-btn');
+  if (recuperarGoLoginBtn) {
+    recuperarGoLoginBtn.addEventListener('click', () => {
+      AppState.isRecoveryMode = false;
+      navegarA('#login');
+    });
+  }
+
+  // Navegación y acciones Perfil (Figma 147:811)
+  const perfilBackBtn = document.getElementById('perfil-back-btn');
+  if (perfilBackBtn) {
+    perfilBackBtn.addEventListener('click', () => {
+      navegarA('#inicio');
+    });
+  }
+  const perfilToggleEditBtn = document.getElementById('perfil-toggle-edit-btn');
+  if (perfilToggleEditBtn) {
+    perfilToggleEditBtn.addEventListener('click', () => alternarEdicionPerfil());
+  }
+  const perfilCancelEditBtn = document.getElementById('perfil-cancel-edit-btn');
+  if (perfilCancelEditBtn) {
+    perfilCancelEditBtn.addEventListener('click', () => {
+      poblarFormularioPerfil();
+      alternarEdicionPerfil(false);
+    });
+  }
+  const perfilForm = document.getElementById('perfil-form');
+  if (perfilForm) perfilForm.addEventListener('submit', manejarGuardarPerfil);
+  const perfilLogoutBtn = document.getElementById('perfil-logout-btn');
+  if (perfilLogoutBtn) perfilLogoutBtn.addEventListener('click', manejarCerrarSesion);
 }

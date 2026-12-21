@@ -1349,3 +1349,742 @@ html, body {
   cursor: pointer;
   color: var(--text-muted);
 }
+
+/* --------------------------------------------------------------------------
+   FASE 3: Autenticación, Registro multipaso, Recuperación y Mi cuenta
+   Fidelidad visual exacta con Figma "Diseño artistas" (128:576, 128:522, 216:707, 147:811)
+   -------------------------------------------------------------------------- */
+.auth-screen,
+.account-screen {
+  padding-bottom: 40px;
+}
+
+.auth-topbar {
+  height: 52px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--bg-app);
+}
+
+.auth-back-btn {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+  color: #000000;
+}
+
+.auth-brand-logo {
+  font-family: var(--font-serif-hero);
+  font-size: 25px;
+  font-weight: 400;
+  color: #000000;
+  text-decoration: none;
+  letter-spacing: -0.4px;
+  line-height: 1;
+}
+
+.auth-navbar-spacer {
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.auth-container {
+  padding: 20px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.auth-hero h1 {
+  font-family: var(--font-serif-hero);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  color: #000000;
+  margin-bottom: 10px;
+}
+
+.auth-hero p {
+  font-size: 15px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.registro-step {
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.registro-step.active {
+  display: flex;
+  animation: fadeIn 0.2s ease-in-out;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-label {
+  font-size: 13px;
+  font-weight: 400;
+  color: #000000;
+}
+
+.required-mark {
+  color: var(--badge-red);
+}
+
+.form-optional {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.form-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--text-main);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.form-input::placeholder {
+  color: var(--text-muted);
+}
+
+.form-input:focus {
+  border-color: #000000;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.06);
+}
+
+.form-input.input-error {
+  border-color: var(--badge-red);
+  box-shadow: 0 0 0 3px rgba(186, 0, 3, 0.08);
+}
+
+.form-input-readonly {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.form-textarea {
+  min-height: 88px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrapper .form-input {
+  padding-right: 48px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.password-toggle-btn:hover {
+  color: #000000;
+  background-color: rgba(0, 0, 0, 0.04);
+}
+
+.form-helper {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.form-field-error {
+  font-size: 12px;
+  color: var(--badge-red);
+  font-weight: 500;
+  min-height: 0;
+}
+
+.form-field-error:empty {
+  display: none;
+}
+
+/* Checkboxes estilo Figma (18px, radio 3px, borde #d5d2c9) */
+.auth-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.auth-terms-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.auth-terms-label strong {
+  color: #000000;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  cursor: pointer;
+  position: relative;
+  margin-top: 1px;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.auth-checkbox:checked {
+  background-color: #000000;
+  border-color: #000000;
+}
+
+.auth-checkbox:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.auth-checkbox:focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 2px;
+}
+
+.auth-text-link {
+  font-size: 14px;
+  font-weight: 500;
+  color: #000000;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.auth-text-link-sm {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.auth-text-link:hover {
+  opacity: 0.72;
+}
+
+.btn-block {
+  width: 100%;
+  min-height: 48px;
+}
+
+.auth-btn-pill {
+  min-height: 52px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.btn-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: adartemSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn-secondary .btn-spinner {
+  border-color: rgba(0, 0, 0, 0.2);
+  border-top-color: #000000;
+}
+
+@keyframes adartemSpin {
+  to { transform: rotate(360deg); }
+}
+
+.auth-actions-row {
+  display: flex;
+  gap: 10px;
+}
+
+.auth-actions-row .btn-secondary {
+  flex: 0 0 auto;
+  min-width: 112px;
+}
+
+.auth-actions-row .btn-primary {
+  flex: 1;
+}
+
+.auth-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.auth-notice {
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.auth-notice-error {
+  background-color: var(--badge-red-bg);
+  border-color: rgba(186, 0, 3, 0.25);
+  color: var(--badge-red);
+}
+
+.auth-notice-success {
+  background-color: var(--badge-green-bg);
+  border-color: rgba(44, 128, 65, 0.25);
+  color: var(--badge-green);
+}
+
+.auth-notice-info {
+  background-color: var(--badge-gold-bg);
+  border-color: rgba(135, 99, 45, 0.3);
+  color: var(--badge-gold);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.auth-footer-switch {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* Tarjeta destacada en Login (Figma 128:625, con datos reales de Supabase) */
+.auth-featured-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.auth-featured-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.auth-featured-card-img {
+  width: 112px;
+  height: 88px;
+  border: 1px solid #000000;
+  object-fit: cover;
+  flex-shrink: 0;
+  background-color: var(--bg-subtle);
+}
+
+.auth-featured-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.auth-featured-card-name {
+  font-size: 16px;
+  font-weight: 400;
+  color: #000000;
+}
+
+.auth-featured-card-meta,
+.auth-featured-card-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+/* Paso 2 Preferencias (Figma 216:707) */
+.prefs-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prefs-section:first-child {
+  padding-top: 4px;
+  border-top: none;
+}
+
+.prefs-section-kicker {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.prefs-section-subtitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.prefs-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.prefs-checkbox-list-compact {
+  gap: 10px;
+}
+
+.prefs-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+
+.prefs-checkbox-list-compact .prefs-checkbox-row {
+  font-size: 14px;
+}
+
+.auth-success-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  padding: 24px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.auth-success-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background-color: var(--badge-gold-bg);
+  color: var(--badge-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-success-icon-green {
+  background-color: var(--badge-green-bg);
+  color: var(--badge-green);
+}
+
+.auth-success-card h2 {
+  font-family: var(--font-serif-hero);
+  font-size: 22px;
+  font-weight: 400;
+  color: #000000;
+}
+
+.auth-success-card p {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* Mi cuenta / Perfil (Figma 147:811) */
+.account-topbar {
+  height: 76px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--bg-app);
+}
+
+.account-back-inicio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  background: none;
+  border: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: #22221f;
+  cursor: pointer;
+}
+
+.account-back-inicio:hover {
+  opacity: 0.7;
+}
+
+.account-container {
+  padding: 8px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.account-personal-block {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.account-heading {
+  font-family: var(--font-serif-entity);
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 41px;
+  color: #22221f;
+}
+
+.account-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-avatar-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background-color: #ede9df;
+  border: 1px solid #d5d1c6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif-entity);
+  font-size: 20px;
+  font-weight: 400;
+  color: #22221f;
+  flex-shrink: 0;
+}
+
+.account-identity-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.account-display-name {
+  font-size: 18px;
+  font-weight: 500;
+  color: #22221f;
+  word-break: break-word;
+}
+
+.account-display-email {
+  font-size: 12px;
+  color: #747168;
+  word-break: break-all;
+}
+
+.account-edit-icon-btn {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: #22221f;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast);
+}
+
+.account-edit-icon-btn:hover,
+.account-edit-icon-btn[aria-expanded="true"] {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-subtle);
+}
+
+.account-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.account-edit-panel {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  padding: 18px 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.account-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-card);
+}
+
+.account-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.account-section-title {
+  font-family: var(--font-serif-entity);
+  font-size: 26px;
+  font-weight: 400;
+  color: #22221f;
+}
+
+.account-section-count {
+  font-size: 12px;
+  color: #747168;
+}
+
+.account-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 6px 0;
+  color: #22221f;
+}
+
+.account-list-item-muted {
+  color: var(--text-muted);
+}
+
+.account-list-item svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.account-list-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: #22221f;
+  margin-bottom: 2px;
+}
+
+.account-list-sub {
+  font-size: 12px;
+  color: #747168;
+  line-height: 1.4;
+}
+
+.btn-danger-outline {
+  border-color: rgba(186, 0, 3, 0.45);
+  color: var(--badge-red);
+}
+
+.btn-danger-outline:hover {
+  background-color: var(--badge-red-bg);
+  border-color: var(--badge-red);
+}
+
+.user-avatar-circle.authenticated {
+  background-color: #000000;
+  color: #ffffff;
+  border-color: #000000;
+}
+
+@media (min-width: 768px) {
+  body {
+    padding: 16px 0;
+  }
+
+  .app-viewport {
+    border-radius: 24px;
+    min-height: calc(100vh - 32px);
+    overflow: hidden;
+  }
+
+  .floating-bottom-bar {
+    border-radius: 0 0 24px 24px;
+  }
+}

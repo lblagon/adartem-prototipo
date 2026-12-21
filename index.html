@@ -52,9 +52,14 @@
         <a href="#inicio" class="brand-logo" aria-label="adArtem Inicio">
           adArtem<span class="logo-dot">.</span>
         </a>
-        <button class="user-account-btn" type="button" onclick="mostrarToast('Perfil de María García');" aria-label="Mi Cuenta">
-          <span class="user-avatar-circle">MG</span>
-          <span>Mi cuenta</span>
+        <button id="inicio-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
+          <span class="user-avatar-circle" data-account-avatar>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+          </span>
+          <span data-account-label>Entrar</span>
         </button>
       </section>
 
@@ -160,8 +165,13 @@
             </div>
           </form>
         </div>
-        <button class="user-account-btn" type="button" onclick="mostrarToast('Perfil de María García');" aria-label="Mi Cuenta">
-          <span class="user-avatar-circle">MG</span>
+        <button id="resultados-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
+          <span class="user-avatar-circle" data-account-avatar>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+          </span>
         </button>
       </nav>
 
@@ -376,6 +386,461 @@
 
     </main>
 
+    <!-- ======================================================================
+         PANTALLA 4: INICIAR SESIÓN (Figma 128:576)
+         ====================================================================== -->
+    <main id="screen-login" class="screen-view auth-screen">
+      <nav class="auth-topbar" aria-label="Navegación de inicio de sesión">
+        <button type="button" class="nav-back-btn auth-back-btn" id="login-back-btn" aria-label="Volver">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <span class="auth-navbar-spacer" aria-hidden="true"></span>
+      </nav>
+
+      <section class="auth-container">
+        <div class="auth-hero">
+          <h1>Inicia sesión</h1>
+          <p>Vuelve a tus galerías favoritas y sigue descubriendo oportunidades para tu arte.</p>
+        </div>
+
+        <div id="login-return-banner" class="auth-notice auth-notice-info" role="status" style="display: none;"></div>
+        <div id="login-feedback" class="auth-notice" role="alert" style="display: none;"></div>
+
+        <form id="login-form" class="auth-form" novalidate>
+          <div class="form-field">
+            <label for="login-email" class="form-label">Correo electrónico</label>
+            <input type="email" id="login-email" class="form-input" placeholder="tu@email.com" autocomplete="email" required>
+            <span id="login-email-error" class="form-field-error"></span>
+          </div>
+
+          <div class="form-field">
+            <label for="login-password" class="form-label">Contraseña</label>
+            <div class="password-input-wrapper">
+              <input type="password" id="login-password" class="form-input" placeholder="Introduce tu contraseña" autocomplete="current-password" required>
+              <button type="button" class="password-toggle-btn" data-toggle-password="login-password" aria-label="Mostrar contraseña" aria-pressed="false">
+                <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+                <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <span id="login-password-error" class="form-field-error"></span>
+          </div>
+
+          <div class="auth-options-row">
+            <label class="auth-checkbox-label">
+              <input type="checkbox" id="login-remember" class="auth-checkbox" checked>
+              <span>Recuérdame</span>
+            </label>
+            <a href="#recuperar" class="auth-text-link auth-text-link-sm">¿Olvidaste tu contraseña?</a>
+          </div>
+
+          <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block auth-btn-pill">
+            <span class="btn-label">Iniciar sesión</span>
+          </button>
+        </form>
+
+        <div class="auth-footer-switch">
+          <span>¿Aún no tienes cuenta?</span>
+          <a href="#registro" id="login-to-registro-btn" class="auth-text-link">Regístrate gratis</a>
+        </div>
+
+        <div id="login-featured-section" class="auth-featured-section" style="display: none;">
+          <div class="auth-divider"><span>Tu próxima oportunidad</span></div>
+          <div id="login-featured-card" class="auth-featured-card" role="button" tabindex="0"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         PANTALLA 5: REGISTRO DE USUARIO — 2 PASOS (Figma 128:522 + 216:707)
+         ====================================================================== -->
+    <main id="screen-registro" class="screen-view auth-screen">
+      <nav class="auth-topbar" aria-label="Navegación de registro">
+        <button type="button" class="nav-back-btn auth-back-btn" id="registro-back-btn" aria-label="Volver">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <span class="auth-navbar-spacer" aria-hidden="true"></span>
+      </nav>
+
+      <section class="auth-container">
+        <div class="auth-hero">
+          <h1 id="registro-title">Regístrate</h1>
+          <p id="registro-subtitle">Dale un nuevo lugar a tu arte. Crea tu cuenta y descubre oportunidades cerca de ti.</p>
+        </div>
+
+        <div id="registro-feedback" class="auth-notice" role="alert" style="display: none;"></div>
+
+        <form id="registro-form" class="auth-form" novalidate>
+          <!-- Paso 1 (Figma 128:522): Datos de registro -->
+          <div id="registro-step-1" class="registro-step active">
+            <div class="form-field">
+              <label for="registro-nombre" class="form-label">Nombre y apellidos</label>
+              <input type="text" id="registro-nombre" class="form-input" placeholder="Tu nombre y apellidos" autocomplete="name" required>
+              <span id="registro-nombre-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="registro-email" class="form-label">Correo electrónico</label>
+              <input type="email" id="registro-email" class="form-input" placeholder="tu@email.com" autocomplete="email" required>
+              <span id="registro-email-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="registro-password" class="form-label">Contraseña</label>
+              <div class="password-input-wrapper">
+                <input type="password" id="registro-password" class="form-input" placeholder="Crea una contraseña" autocomplete="new-password" required>
+                <button type="button" class="password-toggle-btn" data-toggle-password="registro-password" aria-label="Mostrar contraseña" aria-pressed="false">
+                  <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                  <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <span class="form-helper">Usa al menos 8 caracteres, una letra y un número.</span>
+              <span id="registro-password-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="registro-password-confirm" class="form-label">Confirmar contraseña</label>
+              <div class="password-input-wrapper">
+                <input type="password" id="registro-password-confirm" class="form-input" placeholder="Repite tu contraseña" autocomplete="new-password" required>
+                <button type="button" class="password-toggle-btn" data-toggle-password="registro-password-confirm" aria-label="Mostrar confirmación de contraseña" aria-pressed="false">
+                  <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                  </svg>
+                  <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <span id="registro-password-confirm-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label class="auth-terms-label">
+                <input type="checkbox" id="registro-terminos" class="auth-checkbox" required>
+                <span>He leído y acepto los <strong>Términos de uso</strong> y la <strong>Política de privacidad</strong>.</span>
+              </label>
+              <span id="registro-terminos-error" class="form-field-error"></span>
+            </div>
+
+            <button type="button" id="registro-next-btn" class="btn btn-primary btn-block auth-btn-pill">
+              Crear cuenta gratis
+            </button>
+          </div>
+
+          <!-- Paso 2 (Figma 216:707): Preferencias del perfil -->
+          <div id="registro-step-2" class="registro-step">
+            <div class="prefs-section">
+              <div class="prefs-section-kicker">¿Dónde creas y buscas oportunidades?</div>
+              <div class="form-field">
+                <label for="registro-ciudad" class="form-label">Ciudad o ubicación</label>
+                <input type="text" id="registro-ciudad" class="form-input" list="adartem-ciudades-datalist" placeholder="Ej. Madrid o Valencia" autocomplete="address-level2" required>
+                <span id="registro-ciudad-error" class="form-field-error"></span>
+              </div>
+            </div>
+
+            <div class="prefs-section">
+              <div class="prefs-section-kicker">Trabajo principalmente en...</div>
+              <div class="prefs-section-subtitle">Disciplinas <span class="form-optional">(opcional)</span></div>
+              <div id="registro-disciplinas-list" class="prefs-checkbox-list"></div>
+            </div>
+
+            <div class="prefs-section">
+              <div class="form-field">
+                <label for="registro-bio" class="form-label">Breve biografía artística <span class="form-optional">(opcional)</span></label>
+                <textarea id="registro-bio" class="form-input form-textarea" rows="3" placeholder="Describe brevemente tu práctica artística..."></textarea>
+              </div>
+            </div>
+
+            <div class="auth-actions-stack">
+              <button type="submit" id="registro-submit-btn" class="btn btn-primary btn-block auth-btn-pill">
+                <span class="btn-label">Aceptar preferencias</span>
+              </button>
+              <button type="button" id="registro-prev-btn" class="btn btn-secondary btn-block auth-btn-pill">
+                Volver
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Estado posterior al registro (confirmación de correo) -->
+        <div id="registro-success-panel" class="auth-success-card" style="display: none;">
+          <div class="auth-success-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+              <polyline points="22,6 12,13 2,6"></polyline>
+            </svg>
+          </div>
+          <h2 id="registro-success-title">Revisa tu correo</h2>
+          <p id="registro-success-text"></p>
+          <button type="button" id="registro-success-login-btn" class="btn btn-primary btn-block auth-btn-pill">
+            Ir a iniciar sesión
+          </button>
+        </div>
+
+        <div id="registro-footer-login" class="auth-footer-switch">
+          <span>¿Ya tienes una cuenta?</span>
+          <a href="#login" class="auth-text-link">Inicia sesión</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         PANTALLA 6: RECUPERACIÓN DE CONTRASEÑA (estilo Figma)
+         ====================================================================== -->
+    <main id="screen-recuperar" class="screen-view auth-screen">
+      <nav class="auth-topbar" aria-label="Navegación de recuperación">
+        <button type="button" class="nav-back-btn auth-back-btn" id="recuperar-back-btn" aria-label="Volver a iniciar sesión">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <span class="auth-navbar-spacer" aria-hidden="true"></span>
+      </nav>
+
+      <section class="auth-container">
+        <div class="auth-hero">
+          <h1 id="recuperar-title">Recuperar contraseña</h1>
+          <p id="recuperar-subtitle">Introduce tu correo electrónico y te enviaremos instrucciones para restablecer el acceso.</p>
+        </div>
+
+        <div id="recuperar-feedback" class="auth-notice" role="alert" style="display: none;"></div>
+
+        <!-- Modo A: Solicitar enlace de recuperación -->
+        <form id="recuperar-request-form" class="auth-form" novalidate>
+          <div class="form-field">
+            <label for="recuperar-email" class="form-label">Correo electrónico</label>
+            <input type="email" id="recuperar-email" class="form-input" placeholder="tu@email.com" autocomplete="email" required>
+            <span id="recuperar-email-error" class="form-field-error"></span>
+          </div>
+
+          <button type="submit" id="recuperar-request-btn" class="btn btn-primary btn-block auth-btn-pill">
+            <span class="btn-label">Enviar instrucciones</span>
+          </button>
+        </form>
+
+        <!-- Modo B: Establecer nueva contraseña (tras enlace de recuperación) -->
+        <form id="recuperar-reset-form" class="auth-form" novalidate style="display: none;">
+          <div class="form-field">
+            <label for="recuperar-new-password" class="form-label">Nueva contraseña</label>
+            <div class="password-input-wrapper">
+              <input type="password" id="recuperar-new-password" class="form-input" placeholder="Mínimo 8 caracteres" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-toggle-password="recuperar-new-password" aria-label="Mostrar nueva contraseña" aria-pressed="false">
+                <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+                <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <span class="form-helper">Usa al menos 8 caracteres, una letra y un número.</span>
+            <span id="recuperar-new-password-error" class="form-field-error"></span>
+          </div>
+
+          <div class="form-field">
+            <label for="recuperar-confirm-password" class="form-label">Confirmar nueva contraseña</label>
+            <div class="password-input-wrapper">
+              <input type="password" id="recuperar-confirm-password" class="form-input" placeholder="Repite tu nueva contraseña" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-toggle-password="recuperar-confirm-password" aria-label="Mostrar confirmación de contraseña" aria-pressed="false">
+                <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+                <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <span id="recuperar-confirm-password-error" class="form-field-error"></span>
+          </div>
+
+          <button type="submit" id="recuperar-reset-btn" class="btn btn-primary btn-block auth-btn-pill">
+            <span class="btn-label">Guardar nueva contraseña</span>
+          </button>
+        </form>
+
+        <div id="recuperar-done-panel" class="auth-success-card" style="display: none;">
+          <div class="auth-success-icon auth-success-icon-green" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+          <h2>Contraseña actualizada</h2>
+          <p>Tu nueva contraseña se ha guardado correctamente. Ya puedes iniciar sesión con tus nuevas credenciales.</p>
+          <button type="button" id="recuperar-go-login-btn" class="btn btn-primary btn-block auth-btn-pill">
+            Volver a iniciar sesión
+          </button>
+        </div>
+
+        <div class="auth-footer-switch">
+          <a href="#login" class="auth-text-link">Volver a iniciar sesión</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         PANTALLA 7: MI CUENTA / PERFIL (Figma 147:811)
+         ====================================================================== -->
+    <main id="screen-perfil" class="screen-view account-screen">
+      <nav class="account-topbar" aria-label="Navegación de mi cuenta">
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <button type="button" class="account-back-inicio" id="perfil-back-btn" aria-label="Volver a Inicio">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>Inicio</span>
+        </button>
+      </nav>
+
+      <section class="account-container">
+        <div class="account-personal-block">
+          <h1 class="account-heading">Mi cuenta</h1>
+
+          <div class="account-identity-row">
+            <div id="perfil-avatar-large" class="account-avatar-circle">AA</div>
+            <div class="account-identity-info">
+              <div id="perfil-display-name" class="account-display-name">Tu perfil</div>
+              <div id="perfil-display-email" class="account-display-email">correo@ejemplo.com</div>
+            </div>
+            <button type="button" id="perfil-toggle-edit-btn" class="account-edit-icon-btn" aria-label="Editar perfil" aria-expanded="false">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="account-meta-badges">
+            <span class="badge badge-green">Sesión activa</span>
+            <span id="perfil-email-status-badge" class="badge badge-subtle">Verificado</span>
+            <span id="perfil-ciudad-badge" class="badge badge-subtle" style="display: none;"></span>
+          </div>
+        </div>
+
+        <div id="perfil-feedback" class="auth-notice" role="status" style="display: none;"></div>
+
+        <!-- Formulario de edición desplegable desde el icono de editar -->
+        <section id="perfil-edit-section" class="account-edit-panel" style="display: none;">
+          <form id="perfil-form" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="perfil-nombre" class="form-label">Nombre y apellidos</label>
+              <input type="text" id="perfil-nombre" class="form-input" placeholder="Tu nombre y apellidos" autocomplete="name" required>
+              <span id="perfil-nombre-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="perfil-ciudad" class="form-label">Ciudad o ubicación</label>
+              <input type="text" id="perfil-ciudad" class="form-input" list="adartem-ciudades-datalist" placeholder="Ej. Madrid" autocomplete="address-level2">
+            </div>
+
+            <div class="form-field">
+              <span class="form-label">Disciplinas artísticas</span>
+              <div id="perfil-disciplinas-list" class="prefs-checkbox-list prefs-checkbox-list-compact"></div>
+              <span id="perfil-disciplinas-note" class="form-helper" style="display: none;"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="perfil-bio" class="form-label">Biografía artística</label>
+              <textarea id="perfil-bio" class="form-input form-textarea" rows="3" placeholder="Comparte tu trayectoria, técnicas o línea curatorial..."></textarea>
+            </div>
+
+            <div class="form-field">
+              <label for="perfil-email-readonly" class="form-label">Correo de acceso</label>
+              <input type="email" id="perfil-email-readonly" class="form-input form-input-readonly" readonly>
+            </div>
+
+            <div class="auth-actions-row">
+              <button type="button" id="perfil-cancel-edit-btn" class="btn btn-secondary auth-btn-pill">Cancelar</button>
+              <button type="submit" id="perfil-save-btn" class="btn btn-primary auth-btn-pill">
+                <span class="btn-label">Guardar cambios</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Bloques Figma reservados para Fase 4 (sin datos simulados) -->
+        <section class="account-section-block">
+          <div class="account-section-header">
+            <h2 class="account-section-title">Colecciones</h2>
+            <span class="account-section-count">Fase 4</span>
+          </div>
+          <div class="account-list-item account-list-item-muted">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <div>
+              <div class="account-list-title">Espacios guardados</div>
+              <div class="account-list-sub">La persistencia de colecciones y favoritos se activará en la siguiente fase.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="account-section-block">
+          <div class="account-section-header">
+            <h2 class="account-section-title">Alertas activas</h2>
+            <span class="account-section-count">Fase 4</span>
+          </div>
+          <div class="account-list-item account-list-item-muted">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <div>
+              <div class="account-list-title">Avisos por ciudad y disciplina</div>
+              <div class="account-list-sub">Las notificaciones persistentes se implementarán en la siguiente fase.</div>
+            </div>
+          </div>
+        </section>
+
+        <button type="button" id="perfil-logout-btn" class="btn btn-secondary btn-block auth-btn-pill btn-danger-outline">
+          Cerrar sesión
+        </button>
+      </section>
+    </main>
+
+    <!-- Datalist de ciudades reales para inputs de ubicación -->
+    <datalist id="adartem-ciudades-datalist">
+      <option value="Madrid"></option>
+      <option value="Valencia"></option>
+    </datalist>
+
   </div> <!-- Fin .app-viewport -->
 
   <!-- Modal Desplegable Inferior para Contacto y Convocatorias -->
@@ -391,9 +856,11 @@
     </div>
   </div>
 
-  <!-- Configuración de Supabase (URL y anon key) -->
+  <!-- Configuración de Supabase (URL y anon key pública) -->
   <script src="config.js"></script>
-  <!-- Script Principal sin Dependencias -->
+  <!-- SDK oficial de Supabase JS (versión fijada) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js"></script>
+  <!-- Script Principal -->
   <script src="js/app.js"></script>
 </body>
 </html>

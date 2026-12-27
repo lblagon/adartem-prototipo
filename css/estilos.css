@@ -871,7 +871,9 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
+  min-width: 0;
 }
 
 .call-card-title {
@@ -2071,6 +2073,374 @@ html, body {
   background-color: #000000;
   color: #ffffff;
   border-color: #000000;
+}
+
+/* --------------------------------------------------------------------------
+   FASE 4: Guardados y favoritos persistentes (Supabase public.guardados)
+   -------------------------------------------------------------------------- */
+.header-actions-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nav-icon-circle-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-main);
+  cursor: pointer;
+  position: relative;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.nav-icon-circle-btn:hover {
+  background-color: #e2dcd2;
+  border-color: #000000;
+}
+
+.header-saved-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background-color: #000000;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  border: 1.5px solid var(--bg-app);
+}
+
+/* Estados visuales de botones de guardado: no guardado, guardado, guardando, error */
+.is-saving {
+  opacity: 0.65 !important;
+  pointer-events: none;
+  cursor: wait !important;
+}
+
+.is-saving svg {
+  animation: adartemPulse 0.85s ease-in-out infinite;
+}
+
+@keyframes adartemPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.92); }
+}
+
+.is-save-error {
+  border-color: var(--badge-red) !important;
+  color: var(--badge-red) !important;
+  background-color: var(--badge-red-bg) !important;
+}
+
+.current-call-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.current-call-actions .btn {
+  width: 100%;
+}
+
+.call-card-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.call-card-header-actions .badge {
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  line-height: 1.1;
+}
+
+.call-card-bookmark-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+
+.call-card-bookmark-btn:hover {
+  border-color: #000000;
+}
+
+.call-card-bookmark-btn.saved {
+  background-color: #000000;
+  border-color: #000000;
+  color: #ffffff;
+}
+
+/* Colecciones interactivas en Mi cuenta (Figma 147:865) */
+.account-collections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-collection-link {
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 10px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+  color: #22221f;
+  transition: background-color var(--transition-fast);
+}
+
+.account-collection-link:hover {
+  background-color: var(--bg-subtle);
+}
+
+.account-collection-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-collection-chevron {
+  color: #747168;
+  flex-shrink: 0;
+}
+
+/* Pantalla Guardados */
+.guardados-header {
+  padding: 8px 24px 16px;
+}
+
+.guardados-subtitle {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.guardados-tabs-bar {
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 12px;
+}
+
+.guardados-tabs-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.guardados-tabs-bar .filter-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 12px 10px;
+  font-size: 12px;
+}
+
+.guardados-schema-note {
+  margin: 12px 20px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--badge-gold-bg);
+  border: 1px solid rgba(135, 99, 45, 0.3);
+  color: var(--badge-gold);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.guardados-meta-bar {
+  padding: 12px 20px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.guardados-meta-bar strong {
+  color: var(--text-main);
+}
+
+.guardados-container {
+  padding: 14px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.guardados-state-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  padding: 28px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.guardados-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+  color: #22221f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guardados-state-card h2 {
+  font-family: var(--font-serif-hero);
+  font-size: 22px;
+  font-weight: 400;
+  color: #000000;
+}
+
+.guardados-state-card p {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  max-width: 280px;
+}
+
+.guardados-state-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.guardados-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2.5px solid var(--border-subtle);
+  border-top-color: #000000;
+  animation: adartemSpin 0.8s linear infinite;
+}
+
+.guardado-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.guardado-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
+}
+
+.guardado-card-media {
+  width: 100%;
+  height: 120px;
+  background-color: var(--bg-subtle);
+  position: relative;
+  overflow: hidden;
+}
+
+.guardado-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.guardado-card-body {
+  padding: 14px 16px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guardado-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guardado-card-title {
+  font-family: var(--font-serif-entity);
+  font-size: 18px;
+  font-weight: 700;
+  color: #000000;
+  line-height: 1.25;
+}
+
+.guardado-card-meta {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.guardado-card-disciplines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guardado-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-card);
+}
+
+.guardado-remove-btn {
+  background: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.guardado-remove-btn:hover {
+  border-color: var(--badge-red);
+  color: var(--badge-red);
+  background-color: var(--badge-red-bg);
 }
 
 @media (min-width: 768px) {

@@ -17,7 +17,6 @@ const AppState = {
   searchQuery: '',                 // Búsqueda de texto libre
   activeTab: 'todos',              // 'todos' | 'galerias' | 'disciplinas' | 'convocatorias'
   selectedSpaceId: 'galeria-umbral',
-  favoritos: new Set(JSON.parse(localStorage.getItem('adartem_favoritos') || '[]')),
   siguiendo: new Set(JSON.parse(localStorage.getItem('adartem_siguiendo') || '[]')),
   alertasPorCiudad: {},
 
@@ -41,7 +40,18 @@ const AppState = {
     recuperarReset: false,
     perfil: false,
     logout: false
-  }
+  },
+
+  // FASE 4: Estado real de guardados persistentes (Supabase public.guardados)
+  guardados: [],
+  guardadosEspacioIds: new Set(),
+  guardadosConvocatoriaKeys: new Set(),
+  guardadosCargando: false,
+  guardadosError: '',
+  guardadosCargados: false,
+  guardadosEsquemaExtendido: true,
+  guardadosTab: 'todos',
+  guardandoKeys: new Set()
 };
 
 // Catálogo mínimo de respaldo por si falla la carga de public.disciplinas
@@ -399,8 +409,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   await inicializarSupabaseAuth();
   configurarEventosGlobales();
   configurarEventosAuth();
+  configurarEventosGuardados();
   actualizarDatalistCiudades();
   actualizarBotonesCuenta();
+  actualizarBadgesGuardados();
   if (!tieneCallbackAuth || AppState.isRecoveryMode || !tieneParametrosAuthEnURL()) {
     procesarRutaHash();
   }
@@ -729,9 +741,11 @@ async function obtenerEspaciosSupabase() {
     if (!convocatoriaPorEspacio.has(conv.espacio_id)) {
       const { plazo, plazoTipo } = formatearPlazoConvocatoria(conv.fecha_cierre);
       convocatoriaPorEspacio.set(conv.espacio_id, {
+        id: conv.id || null,
         titulo: conv.titulo,
         plazo,
         plazoTipo,
+        fechaCierre: conv.fecha_cierre || null,
         descripcion: conv.descripcion || ''
       });
     }
@@ -900,6 +914,14 @@ async function procesarRutaHash() {
     AppState.currentScreen = 'perfil';
     mostrarPantalla('screen-perfil');
     await renderizarPantallaPerfil();
+  } else if (ruta === 'guardados') {
+    AppState.currentScreen = 'guardados';
+    const tabParam = params.get('tab');
+    if (tabParam && ['todos', 'galerias', 'convocatorias', 'espacios-culturales'].includes(tabParam)) {
+      AppState.guardadosTab = tabParam;
+    }
+    mostrarPantalla('screen-guardados');
+    await renderizarPantallaGuardados();
   } else if (ruta === 'resultados') {
     AppState.currentScreen = 'resultados';
     if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
@@ -1344,13 +1366,23 @@ function renderizarVistaConvocatorias(contenedor, contador, listaEspacios, orige
 
   contenedor.innerHTML = `
     <div class="calls-list">
-      ${convocatorias.map(item => `
+      ${convocatorias.map(item => {
+        const espObj = obtenerEspacioPorId(item.espacioId);
+        const convGuardada = espObj ? estaConvocatoriaGuardada(espObj) : false;
+        return `
         <div class="call-card" data-espacio-id="${escaparHTML(item.espacioId)}">
           <div class="call-card-badge-row">
             <span class="badge ${item.convocatoria.plazoTipo === 'urgente' ? 'badge-red' : 'badge-green'}">
               ${escaparHTML(item.convocatoria.plazo)}
             </span>
-            <span class="badge badge-subtle">${escaparHTML(item.espacioNombre)}</span>
+            <div class="call-card-header-actions">
+              <span class="badge badge-subtle">${escaparHTML(item.espacioNombre)}</span>
+              <button type="button" class="call-card-bookmark-btn ${convGuardada ? 'saved' : ''}" data-save-conv-espacio-id="${escaparHTML(item.espacioId)}" aria-label="${convGuardada ? 'Eliminar convocatoria guardada' : 'Guardar convocatoria'}" aria-pressed="${convGuardada}">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="${convGuardada ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+                </svg>
+              </button>
+            </div>
           </div>
           <div class="call-card-title">${escaparHTML(item.convocatoria.titulo)}</div>
           <div class="call-card-desc">${escaparHTML(item.convocatoria.descripcion)}</div>
@@ -1362,12 +1394,19 @@ function renderizarVistaConvocatorias(contenedor, contador, listaEspacios, orige
             </svg>
           </div>
         </div>
-      `).join('')}
+      `;
+      }).join('')}
     </div>
   `;
 
   contenedor.querySelectorAll('.call-card').forEach(card => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      const btnConv = e.target.closest('[data-save-conv-espacio-id]');
+      if (btnConv) {
+        e.stopPropagation();
+        toggleGuardadoConvocatoria(btnConv.getAttribute('data-save-conv-espacio-id'), btnConv);
+        return;
+      }
       const id = card.getAttribute('data-espacio-id');
       navegarA(`#ficha?id=${encodeURIComponent(id)}`);
     });
@@ -1383,7 +1422,8 @@ function renderizarPantallaFicha(idEspacio) {
   const espacio = listaCompleta.find(e => e.id === idEspacio || e.slug === idEspacio || e.uuid === idEspacio) || listaCompleta[0] || ESPACIOS_FALLBACK[0];
   if (!espacio) return;
 
-  const esFavorito = AppState.favoritos.has(espacio.id);
+  const esFavorito = estaEspacioGuardado(espacio);
+  const convGuardada = estaConvocatoriaGuardada(espacio);
   const esSiguiendo = AppState.siguiendo.has(espacio.id);
 
   // Portada y navegación
@@ -1394,6 +1434,10 @@ function renderizarPantallaFicha(idEspacio) {
   if (bookmarkBtn) {
     bookmarkBtn.classList.toggle('saved', esFavorito);
     bookmarkBtn.setAttribute('data-id', espacio.id);
+    bookmarkBtn.setAttribute('aria-pressed', String(esFavorito));
+    bookmarkBtn.setAttribute('aria-label', esFavorito ? 'Eliminar de guardados' : 'Guardar en favoritos');
+    const icon = bookmarkBtn.querySelector('svg');
+    if (icon) icon.setAttribute('fill', esFavorito ? 'currentColor' : 'none');
   }
 
   // Identidad
@@ -1407,11 +1451,31 @@ function renderizarPantallaFicha(idEspacio) {
     badgeEstado.textContent = espacio.tiempoCierre || espacio.estado;
   }
 
-  // Botones de cabecera
+  // Botones de cabecera y barra inferior (sincronizados con public.guardados)
   const btnGuardarCabecera = document.getElementById('ficha-btn-guardar-header');
   if (btnGuardarCabecera) {
-    btnGuardarCabecera.className = `btn btn-sm ${esFavorito ? 'btn-primary' : 'btn-secondary'}`;
-    btnGuardarCabecera.textContent = esFavorito ? 'En favoritos' : 'Guardar';
+    btnGuardarCabecera.className = `btn btn-sm ${esFavorito ? 'btn-primary saved' : 'btn-secondary'}`;
+    btnGuardarCabecera.textContent = esFavorito ? 'Guardado' : 'Guardar';
+    btnGuardarCabecera.setAttribute('aria-pressed', String(esFavorito));
+  }
+
+  const btnGuardarBar = document.getElementById('ficha-bar-guardar');
+  if (btnGuardarBar) {
+    btnGuardarBar.className = `btn ${esFavorito ? 'btn-primary saved' : 'btn-secondary'}`;
+    btnGuardarBar.textContent = esFavorito ? 'Guardado' : 'Guardar';
+    btnGuardarBar.setAttribute('aria-pressed', String(esFavorito));
+  }
+
+  const btnGuardarConv = document.getElementById('ficha-btn-guardar-convocatoria');
+  if (btnGuardarConv) {
+    btnGuardarConv.className = `btn btn-sm ${convGuardada ? 'btn-primary saved' : 'btn-secondary'}`;
+    btnGuardarConv.setAttribute('aria-pressed', String(convGuardada));
+    btnGuardarConv.innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="${convGuardada ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>${convGuardada ? 'Convocatoria guardada' : 'Guardar convocatoria'}</span>
+    `;
   }
 
   const btnSeguir = document.getElementById('ficha-btn-seguir-header');
@@ -1548,14 +1612,14 @@ function renderizarPantallaFicha(idEspacio) {
  * Plantilla HTML para una Tarjeta de Espacio (Reusable)
  */
 function crearTarjetaHTML(espacio) {
-  const esFavorito = AppState.favoritos.has(espacio.id);
+  const esFavorito = estaEspacioGuardado(espacio);
   const badgeEstadoClase = espacio.estadoTipo === 'urgente' ? 'badge-red' : 'badge-green';
 
   return `
-    <article class="space-card" data-id="${espacio.id}">
+    <article class="space-card" data-id="${escaparHTML(espacio.id)}">
       <div class="space-card-media">
-        <img src="${espacio.imagen}" alt="${espacio.nombre}" loading="lazy">
-        <button class="space-card-bookmark-btn ${esFavorito ? 'saved' : ''}" data-id="${espacio.id}" aria-label="Guardar galería">
+        <img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(espacio.nombre)}" loading="lazy">
+        <button type="button" class="space-card-bookmark-btn ${esFavorito ? 'saved' : ''}" data-id="${escaparHTML(espacio.id)}" data-save-espacio-btn="${escaparHTML(espacio.id)}" aria-label="${esFavorito ? 'Eliminar de guardados' : 'Guardar oportunidad'}" aria-pressed="${esFavorito}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${esFavorito ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
           </svg>
@@ -1563,13 +1627,13 @@ function crearTarjetaHTML(espacio) {
       </div>
       <div class="space-card-content">
         <div class="space-card-header">
-          <h2 class="space-card-name">${espacio.nombre}</h2>
-          <span class="space-card-distance">${espacio.distancia}</span>
+          <h2 class="space-card-name">${escaparHTML(espacio.nombre)}</h2>
+          <span class="space-card-distance">${escaparHTML(espacio.distancia)}</span>
         </div>
-        <div class="space-card-zone">${espacio.ciudad} · ${espacio.zona}</div>
+        <div class="space-card-zone">${escaparHTML(espacio.ciudad)} · ${escaparHTML(espacio.zona)}</div>
         <div class="space-card-tags">
-          <span class="badge ${badgeEstadoClase}">${espacio.tiempoCierre || espacio.estado}</span>
-          <span class="badge badge-subtle">${(espacio.subtipo || espacio.tipo).split(' ')[0]}</span>
+          <span class="badge ${badgeEstadoClase}">${escaparHTML(espacio.tiempoCierre || espacio.estado)}</span>
+          <span class="badge badge-subtle">${escaparHTML((espacio.subtipo || espacio.tipo).split(' ')[0])}</span>
         </div>
         <div class="space-card-footer">
           <span>${espacio.artistasRepresentados} artistas representados</span>
@@ -1586,20 +1650,16 @@ function crearTarjetaHTML(espacio) {
 function activarEventosTarjetas(contenedor) {
   contenedor.querySelectorAll('.space-card').forEach(card => {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.space-card-bookmark-btn')) {
-        const btn = e.target.closest('.space-card-bookmark-btn');
+      const btn = e.target.closest('.space-card-bookmark-btn');
+      if (btn) {
+        e.stopPropagation();
         const id = btn.getAttribute('data-id');
-        if (!toggleFavorito(id)) return;
-        btn.classList.toggle('saved', AppState.favoritos.has(id));
-        const icon = btn.querySelector('svg');
-        if (icon) {
-          icon.setAttribute('fill', AppState.favoritos.has(id) ? 'currentColor' : 'none');
-        }
+        toggleGuardadoEspacio(id, btn);
         return;
       }
 
       const id = card.getAttribute('data-id');
-      navegarA(`#ficha?id=${id}`);
+      navegarA(`#ficha?id=${encodeURIComponent(id)}`);
     });
   });
 }
@@ -1610,32 +1670,10 @@ function obtenerEspacioPorId(id) {
 }
 
 /**
- * Conmutar estado de favorito (requiere sesión iniciada; sin persistencia DB en Fase 3)
+ * Compatibilidad: delega en el servicio real de Supabase public.guardados (FASE 4)
  */
-function toggleFavorito(id) {
-  if (!AppState.user) {
-    const espacio = obtenerEspacioPorId(id);
-    const destino = AppState.currentScreen === 'ficha'
-      ? `#ficha?id=${encodeURIComponent(id)}`
-      : (AppState.currentScreen === 'resultados' ? construirHashResultados() : '#inicio');
-    requerirAutenticacion({
-      hash: destino,
-      actionType: 'guardar',
-      actionLabel: espacio ? `guardar «${espacio.nombre}»` : 'guardar este espacio',
-      spaceId: id
-    });
-    return false;
-  }
-
-  if (AppState.favoritos.has(id)) {
-    AppState.favoritos.delete(id);
-    mostrarToast('Eliminado de tus colecciones (local; persistencia en Fase 4)');
-  } else {
-    AppState.favoritos.add(id);
-    mostrarToast('Guardado temporalmente (la sincronización llega en Fase 4)');
-  }
-  localStorage.setItem('adartem_favoritos', JSON.stringify([...AppState.favoritos]));
-  return true;
+function toggleFavorito(id, triggerEl = null) {
+  return toggleGuardadoEspacio(id, triggerEl);
 }
 
 /**
@@ -1816,20 +1854,18 @@ function configurarEventosGlobales() {
     });
   }
 
-  // 6. Botones flotantes de Ficha
+  // 6. Botones de guardado y seguimiento en Ficha (sincronizados con public.guardados)
   const btnBookmarkFloat = document.getElementById('ficha-bookmark-float-btn');
   if (btnBookmarkFloat) {
     btnBookmarkFloat.addEventListener('click', () => {
-      if (!toggleFavorito(AppState.selectedSpaceId)) return;
-      renderizarPantallaFicha(AppState.selectedSpaceId);
+      toggleGuardadoEspacio(AppState.selectedSpaceId, btnBookmarkFloat);
     });
   }
 
   const btnGuardarCabecera = document.getElementById('ficha-btn-guardar-header');
   if (btnGuardarCabecera) {
     btnGuardarCabecera.addEventListener('click', () => {
-      if (!toggleFavorito(AppState.selectedSpaceId)) return;
-      renderizarPantallaFicha(AppState.selectedSpaceId);
+      toggleGuardadoEspacio(AppState.selectedSpaceId, btnGuardarCabecera);
     });
   }
 
@@ -1849,8 +1885,14 @@ function configurarEventosGlobales() {
   const btnBarraGuardar = document.getElementById('ficha-bar-guardar');
   if (btnBarraGuardar) {
     btnBarraGuardar.addEventListener('click', () => {
-      if (!toggleFavorito(AppState.selectedSpaceId)) return;
-      renderizarPantallaFicha(AppState.selectedSpaceId);
+      toggleGuardadoEspacio(AppState.selectedSpaceId, btnBarraGuardar);
+    });
+  }
+
+  const btnGuardarConvocatoria = document.getElementById('ficha-btn-guardar-convocatoria');
+  if (btnGuardarConvocatoria) {
+    btnGuardarConvocatoria.addEventListener('click', () => {
+      toggleGuardadoConvocatoria(AppState.selectedSpaceId, btnGuardarConvocatoria);
     });
   }
 
@@ -1935,23 +1977,38 @@ function abrirModalConvocatoria() {
   const modalTitle = document.getElementById('modal-title');
   const modalBody = document.getElementById('modal-body');
 
+  const convGuardada = estaConvocatoriaGuardada(espacio);
   modalTitle.textContent = espacio.convocatoria.titulo;
   modalBody.innerHTML = `
     <div style="margin-bottom: 12px;">
       <span class="badge ${espacio.convocatoria.plazoTipo === 'urgente' ? 'badge-red' : 'badge-green'}">
-        ${espacio.convocatoria.plazo}
+        ${escaparHTML(espacio.convocatoria.plazo)}
       </span>
     </div>
     <p style="font-size: 14px; color: var(--text-main); margin-bottom: 14px; line-height: 1.5;">
-      ${espacio.convocatoria.descripcion}
+      ${escaparHTML(espacio.convocatoria.descripcion)}
     </p>
     <div class="recommended-docs-box" style="margin-bottom: 18px;">
-      <strong>Plazo límite de recepción de material:</strong> Documentación en PDF y ficha técnica enviada a <a href="mailto:${espacio.contacto.email}">${espacio.contacto.email}</a>.
+      <strong>Plazo límite de recepción de material:</strong> Documentación en PDF y ficha técnica enviada a <a href="mailto:${escaparHTML(espacio.contacto.email)}">${escaparHTML(espacio.contacto.email)}</a>.
     </div>
-    <button class="btn btn-primary" style="width: 100%;" onclick="document.getElementById('modal-overlay').classList.remove('active'); abrirModalContacto();">
-      Postular con mi Portfolio
-    </button>
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <button type="button" class="btn btn-primary" style="width: 100%;" onclick="document.getElementById('modal-overlay').classList.remove('active'); abrirModalContacto();">
+        Postular con mi Portfolio
+      </button>
+      <button type="button" id="modal-btn-guardar-convocatoria" class="btn ${convGuardada ? 'btn-primary saved' : 'btn-secondary'}" style="width: 100%;">
+        ${convGuardada ? 'Convocatoria guardada' : 'Guardar convocatoria'}
+      </button>
+    </div>
   `;
+  const btnModalGuardar = document.getElementById('modal-btn-guardar-convocatoria');
+  if (btnModalGuardar) {
+    btnModalGuardar.addEventListener('click', async () => {
+      await toggleGuardadoConvocatoria(espacio.id, btnModalGuardar);
+      const ahoraGuardada = estaConvocatoriaGuardada(espacio);
+      btnModalGuardar.className = `btn ${ahoraGuardada ? 'btn-primary saved' : 'btn-secondary'}`;
+      btnModalGuardar.textContent = ahoraGuardada ? 'Convocatoria guardada' : 'Guardar convocatoria';
+    });
+  }
   modalOverlay.classList.add('active');
 }
 
@@ -2010,7 +2067,9 @@ async function inicializarSupabaseAuth() {
       AppState.perfil = null;
       AppState.perfilDisciplinasIds = new Set();
       AppState.isRecoveryMode = false;
+      limpiarEstadoGuardados();
       actualizarBotonesCuenta();
+      sincronizarBotonesGuardado();
       return;
     }
 
@@ -2020,10 +2079,17 @@ async function inicializarSupabaseAuth() {
         const destinoLimpio = AppState.isRecoveryMode ? '#recuperar' : (AppState.pendingReturn ? AppState.pendingReturn.hash : '#perfil');
         limpiarParametrosAuthEnURL(destinoLimpio);
       }
-      await cargarPerfilUsuario(AppState.user);
+      await Promise.all([
+        cargarPerfilUsuario(AppState.user),
+        cargarGuardadosUsuario(event === 'SIGNED_IN')
+      ]);
       actualizarBotonesCuenta();
+      sincronizarBotonesGuardado();
       if (AppState.currentScreen === 'perfil') {
         poblarFormularioPerfil();
+      }
+      if (AppState.currentScreen === 'guardados') {
+        renderizarPantallaGuardados();
       }
     }
   });
@@ -2035,7 +2101,10 @@ async function inicializarSupabaseAuth() {
     } else if (data && data.session) {
       AppState.session = data.session;
       AppState.user = data.session.user;
-      await cargarPerfilUsuario(AppState.user);
+      await Promise.all([
+        cargarPerfilUsuario(AppState.user),
+        cargarGuardadosUsuario(true)
+      ]);
     }
   } catch (err) {
     console.warn('[adArtem Auth] Error inesperado al recuperar la sesión.');
@@ -2043,6 +2112,7 @@ async function inicializarSupabaseAuth() {
 
   AppState.authReady = true;
   actualizarBotonesCuenta();
+  sincronizarBotonesGuardado();
 
   // Si llegamos desde un enlace de confirmación de correo con sesión ya activa
   if (tieneParametrosAuthEnURL() && AppState.user && !AppState.isRecoveryMode) {
@@ -2259,18 +2329,53 @@ function requerirAutenticacion(opciones = {}) {
     hash: hashDestino,
     actionType: opciones.actionType || 'accion',
     actionLabel: opciones.actionLabel || 'continuar con esta acción',
-    spaceId: opciones.spaceId || null
+    spaceId: opciones.spaceId || null,
+    spaceUuid: opciones.spaceUuid || null,
+    tipoOportunidad: opciones.tipoOportunidad || null,
+    convocatoriaId: opciones.convocatoriaId || null
   });
   navegarA('#login');
 }
 
-function completarRetornoAutenticacion() {
+async function completarRetornoAutenticacion() {
   const retorno = AppState.pendingReturn;
   limpiarRetornoPendiente();
 
+  if (AppState.user) {
+    await cargarGuardadosUsuario(true);
+  }
+
+  if (retorno && (retorno.actionType === 'guardar' || retorno.actionType === 'guardar_convocatoria')) {
+    const espacio = obtenerEspacioPorId(retorno.spaceId || retorno.spaceUuid);
+    if (espacio) {
+      const esConv = retorno.actionType === 'guardar_convocatoria' || retorno.tipoOportunidad === 'convocatoria';
+      const convId = esConv ? (retorno.convocatoriaId || (espacio.convocatoria && espacio.convocatoria.id) || null) : null;
+      const res = await guardarOportunidadSupabase({
+        espacio,
+        tipoOportunidad: esConv ? 'convocatoria' : 'espacio',
+        convocatoriaId: convId,
+        silencioso: true
+      });
+      if (res && res.ok) {
+        mostrarToast(res.duplicado
+          ? `Sesión iniciada. «${esConv ? (espacio.convocatoria ? espacio.convocatoria.titulo : espacio.nombre) : espacio.nombre}» ya estaba guardado.`
+          : `Sesión iniciada y ${esConv ? 'convocatoria guardada' : `«${espacio.nombre}» guardado`}.`
+        );
+      } else if (res && res.errorMsg) {
+        mostrarToast(res.errorMsg);
+      }
+    }
+    const hashDestino = (retorno.hash && !['#login', '#registro', '#recuperar'].includes(retorno.hash))
+      ? retorno.hash
+      : (espacio ? `#ficha?id=${encodeURIComponent(espacio.id)}` : '#guardados');
+    sincronizarBotonesGuardado();
+    navegarA(hashDestino);
+    return;
+  }
+
   if (retorno && retorno.hash && !['#login', '#registro', '#recuperar'].includes(retorno.hash)) {
-    if (retorno.actionType === 'guardar' || retorno.actionType === 'seguir' || retorno.actionType === 'alertas') {
-      mostrarToast(`Sesión iniciada. Vuelves a tu destino (persistencia de ${retorno.actionType} en Fase 4).`);
+    if (retorno.actionType === 'seguir' || retorno.actionType === 'alertas') {
+      mostrarToast(`Sesión iniciada. Vuelves a tu destino (persistencia de ${retorno.actionType} en Fase 5).`);
     } else {
       mostrarToast('Sesión iniciada correctamente.');
     }
@@ -2727,7 +2832,7 @@ async function manejarLogin(e) {
       actualizarBotonesCuenta();
       const inputPass = document.getElementById('login-password');
       if (inputPass) inputPass.value = '';
-      completarRetornoAutenticacion();
+      await completarRetornoAutenticacion();
     }
   } catch (err) {
     mostrarFeedbackAuth('login-feedback', 'error', 'Error de conexión. Inténtalo de nuevo.');
@@ -2809,7 +2914,7 @@ async function manejarRegistro(e) {
       }
       actualizarBotonesCuenta();
       limpiarFormularioRegistro();
-      completarRetornoAutenticacion();
+      await completarRetornoAutenticacion();
       return;
     }
 
@@ -3044,8 +3149,10 @@ async function manejarCerrarSesion() {
     AppState.perfil = null;
     AppState.perfilDisciplinasIds = new Set();
     AppState.isRecoveryMode = false;
+    limpiarEstadoGuardados();
     limpiarRetornoPendiente();
     actualizarBotonesCuenta();
+    sincronizarBotonesGuardado();
     mostrarToast('Sesión cerrada correctamente');
     navegarA('#inicio');
   } catch (err) {
@@ -3185,4 +3292,778 @@ function configurarEventosAuth() {
   if (perfilForm) perfilForm.addEventListener('submit', manejarGuardarPerfil);
   const perfilLogoutBtn = document.getElementById('perfil-logout-btn');
   if (perfilLogoutBtn) perfilLogoutBtn.addEventListener('click', manejarCerrarSesion);
+}
+
+
+// ==============================================================================
+// FASE 4: Guardados y Favoritos Persistentes (Supabase public.guardados)
+// ==============================================================================
+
+function limpiarEstadoGuardados() {
+  AppState.guardados = [];
+  AppState.guardadosEspacioIds = new Set();
+  AppState.guardadosConvocatoriaKeys = new Set();
+  AppState.guardadosCargando = false;
+  AppState.guardadosError = '';
+  AppState.guardadosCargados = false;
+  AppState.guardandoKeys = new Set();
+}
+
+function claveConvocatoriaGuardada(espacioUuid, convocatoriaId) {
+  return `${String(espacioUuid || '')}::${String(convocatoriaId || '')}`;
+}
+
+function indexarGuardados(filas) {
+  AppState.guardados = Array.isArray(filas) ? filas : [];
+  AppState.guardadosEspacioIds = new Set();
+  AppState.guardadosConvocatoriaKeys = new Set();
+
+  AppState.guardados.forEach(fila => {
+    if (!fila || !fila.espacio_id) return;
+    const tipo = fila.tipo_oportunidad || 'espacio';
+    if (tipo === 'convocatoria') {
+      AppState.guardadosConvocatoriaKeys.add(
+        claveConvocatoriaGuardada(fila.espacio_id, fila.convocatoria_id)
+      );
+    } else {
+      AppState.guardadosEspacioIds.add(String(fila.espacio_id));
+    }
+  });
+}
+
+function obtenerEspacioPorUuid(uuid) {
+  if (!uuid) return null;
+  const lista = deduplicarEspacios([...(AppState.espaciosResultados || []), ...(AppState.espacios || [])]);
+  return lista.find(e => e.uuid === uuid || e.id === uuid || e.slug === uuid) || null;
+}
+
+function estaEspacioGuardado(espacio) {
+  if (!AppState.user || !espacio) return false;
+  const uuid = espacio.uuid || espacio.id;
+  return Boolean(uuid && AppState.guardadosEspacioIds.has(String(uuid)));
+}
+
+function estaConvocatoriaGuardada(espacio) {
+  if (!AppState.user || !espacio || !espacio.convocatoria) return false;
+  const uuid = espacio.uuid || espacio.id;
+  const convId = espacio.convocatoria.id || null;
+  return Boolean(uuid && AppState.guardadosConvocatoriaKeys.has(claveConvocatoriaGuardada(uuid, convId)));
+}
+
+function clasificarGuardado(fila) {
+  const tipo = fila.tipo_oportunidad || 'espacio';
+  if (tipo === 'convocatoria') return 'convocatorias';
+  const espacio = obtenerEspacioPorUuid(fila.espacio_id);
+  if (espacio && esGaleriaEspacio(espacio)) return 'galerias';
+  return 'espacios-culturales';
+}
+
+function contarGuardadosPorCategoria() {
+  const conteos = { todos: 0, galerias: 0, convocatorias: 0, 'espacios-culturales': 0 };
+  if (!AppState.user) return conteos;
+
+  (AppState.guardados || []).forEach(fila => {
+    const cat = clasificarGuardado(fila);
+    conteos.todos++;
+    conteos[cat] = (conteos[cat] || 0) + 1;
+  });
+  return conteos;
+}
+
+/**
+ * Carga real de los guardados del usuario autenticado desde public.guardados
+ */
+async function cargarGuardadosUsuario(forzar = false) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    limpiarEstadoGuardados();
+    return;
+  }
+  if (AppState.guardadosCargando && !forzar) return;
+
+  AppState.guardadosCargando = true;
+  AppState.guardadosError = '';
+
+  try {
+    let resultado = await AppState.supabaseClient
+      .from('guardados')
+      .select('id, usuario_id, espacio_id, tipo_oportunidad, convocatoria_id, created_at')
+      .eq('usuario_id', AppState.user.id)
+      .order('created_at', { ascending: false });
+
+    // Compatibilidad automática si public.guardados aún tiene el esquema base de 4 columnas
+    if (resultado.error) {
+      const msg = String(resultado.error.message || '').toLowerCase();
+      if (
+        resultado.error.code === '42703' ||
+        resultado.error.code === 'PGRST204' ||
+        msg.includes('tipo_oportunidad') ||
+        msg.includes('convocatoria_id')
+      ) {
+        AppState.guardadosEsquemaExtendido = false;
+        resultado = await AppState.supabaseClient
+          .from('guardados')
+          .select('id, usuario_id, espacio_id, created_at')
+          .eq('usuario_id', AppState.user.id)
+          .order('created_at', { ascending: false });
+      }
+    } else {
+      AppState.guardadosEsquemaExtendido = true;
+    }
+
+    if (resultado.error) {
+      console.warn('[adArtem Guardados] Error al leer public.guardados:', resultado.error.code || resultado.error.message);
+      AppState.guardadosError = 'No se pudieron cargar tus oportunidades guardadas. Comprueba tu conexión o las políticas RLS de public.guardados.';
+      AppState.guardadosCargados = false;
+      return;
+    }
+
+    const normalizados = (resultado.data || []).map(fila => ({
+      id: fila.id,
+      usuario_id: fila.usuario_id,
+      espacio_id: fila.espacio_id,
+      tipo_oportunidad: fila.tipo_oportunidad || 'espacio',
+      convocatoria_id: fila.convocatoria_id || null,
+      created_at: fila.created_at || null
+    }));
+
+    indexarGuardados(normalizados);
+    AppState.guardadosCargados = true;
+  } catch (err) {
+    console.warn('[adArtem Guardados] Error de red al consultar public.guardados.');
+    AppState.guardadosError = 'Error de conexión al consultar tus guardados. Inténtalo de nuevo.';
+    AppState.guardadosCargados = false;
+  } finally {
+    AppState.guardadosCargando = false;
+    actualizarBadgesGuardados();
+  }
+}
+
+/**
+ * Inserta un guardado en public.guardados evitando duplicados
+ */
+async function guardarOportunidadSupabase({ espacio, tipoOportunidad = 'espacio', convocatoriaId = null, silencioso = false }) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true };
+  }
+  if (!espacio || !espacio.uuid) {
+    return { ok: false, errorMsg: 'No se pudo identificar esta oportunidad en Supabase.' };
+  }
+
+  const esConv = tipoOportunidad === 'convocatoria';
+  if (esConv && !AppState.guardadosEsquemaExtendido) {
+    const aviso = 'Para guardar convocatorias por separado ejecuta datos/migracion_fase4_guardados.sql en Supabase.';
+    if (!silencioso) mostrarToast(aviso);
+    return { ok: false, pendienteMigracion: true, errorMsg: aviso };
+  }
+
+  // Prevención local de duplicados
+  if (esConv && AppState.guardadosConvocatoriaKeys.has(claveConvocatoriaGuardada(espacio.uuid, convocatoriaId))) {
+    return { ok: true, duplicado: true };
+  }
+  if (!esConv && AppState.guardadosEspacioIds.has(String(espacio.uuid))) {
+    return { ok: true, duplicado: true };
+  }
+
+  const payload = AppState.guardadosEsquemaExtendido
+    ? {
+        usuario_id: AppState.user.id,
+        espacio_id: espacio.uuid,
+        tipo_oportunidad: esConv ? 'convocatoria' : 'espacio',
+        convocatoria_id: esConv ? (convocatoriaId || null) : null
+      }
+    : {
+        usuario_id: AppState.user.id,
+        espacio_id: espacio.uuid
+      };
+
+  const selectCols = AppState.guardadosEsquemaExtendido
+    ? 'id, usuario_id, espacio_id, tipo_oportunidad, convocatoria_id, created_at'
+    : 'id, usuario_id, espacio_id, created_at';
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('guardados')
+      .insert(payload)
+      .select(selectCols)
+      .single();
+
+    if (error) {
+      // Código Postgres 23505: restricción UNIQUE (ya estaba guardado)
+      if (error.code === '23505') {
+        await cargarGuardadosUsuario(true);
+        return { ok: true, duplicado: true };
+      }
+      const msg = String(error.message || '').toLowerCase();
+      if (error.code === '23503' || msg.includes('foreign key')) {
+        return { ok: false, errorMsg: 'La oportunidad seleccionada ya no está disponible en la base de datos.' };
+      }
+      console.warn('[adArtem Guardados] Error al insertar en public.guardados:', error.code || error.message);
+      return { ok: false, errorMsg: 'No se pudo guardar en Supabase. Revisa tu sesión o las políticas RLS.' };
+    }
+
+    const filaNueva = {
+      id: data.id,
+      usuario_id: data.usuario_id,
+      espacio_id: data.espacio_id,
+      tipo_oportunidad: data.tipo_oportunidad || 'espacio',
+      convocatoria_id: data.convocatoria_id || null,
+      created_at: data.created_at || new Date().toISOString()
+    };
+
+    AppState.guardados.unshift(filaNueva);
+    indexarGuardados(AppState.guardados);
+    if (!silencioso) {
+      mostrarToast(esConv ? 'Convocatoria guardada en tu cuenta' : `«${espacio.nombre}» guardado en tu cuenta`);
+    }
+    return { ok: true, row: filaNueva };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al guardar la oportunidad.' };
+  }
+}
+
+/**
+ * Elimina un guardado en public.guardados (solo del usuario autenticado)
+ */
+async function eliminarGuardadoSupabase({ espacio, tipoOportunidad = 'espacio', convocatoriaId = null, guardadoRowId = null, silencioso = false }) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true };
+  }
+
+  try {
+    let query = AppState.supabaseClient
+      .from('guardados')
+      .delete()
+      .eq('usuario_id', AppState.user.id);
+
+    if (guardadoRowId) {
+      query = query.eq('id', guardadoRowId);
+    } else if (espacio && espacio.uuid) {
+      query = query.eq('espacio_id', espacio.uuid);
+      if (AppState.guardadosEsquemaExtendido) {
+        query = query.eq('tipo_oportunidad', tipoOportunidad);
+        if (tipoOportunidad === 'convocatoria') {
+          query = convocatoriaId
+            ? query.eq('convocatoria_id', convocatoriaId)
+            : query.is('convocatoria_id', null);
+        }
+      }
+    } else {
+      return { ok: false, errorMsg: 'No se encontró el guardado a eliminar.' };
+    }
+
+    const { error } = await query;
+    if (error) {
+      console.warn('[adArtem Guardados] Error al eliminar de public.guardados:', error.code || error.message);
+      return { ok: false, errorMsg: 'No se pudo eliminar el guardado. Inténtalo de nuevo.' };
+    }
+
+    AppState.guardados = AppState.guardados.filter(fila => {
+      if (guardadoRowId) return fila.id !== guardadoRowId;
+      if (espacio && espacio.uuid) {
+        if (String(fila.espacio_id) !== String(espacio.uuid)) return true;
+        const tipoFila = fila.tipo_oportunidad || 'espacio';
+        if (tipoFila !== tipoOportunidad) return true;
+        if (tipoOportunidad === 'convocatoria') {
+          return String(fila.convocatoria_id || '') !== String(convocatoriaId || '');
+        }
+        return false;
+      }
+      return true;
+    });
+
+    indexarGuardados(AppState.guardados);
+    if (!silencioso) {
+      mostrarToast(tipoOportunidad === 'convocatoria' ? 'Convocatoria eliminada de Guardados' : 'Eliminado de tus guardados');
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al eliminar el guardado.' };
+  }
+}
+
+function marcarErrorTemporalBoton(btn) {
+  if (!btn) return;
+  btn.classList.add('is-save-error');
+  setTimeout(() => btn.classList.remove('is-save-error'), 1800);
+}
+
+/**
+ * Conmuta el guardado de una galería o espacio cultural (con estado de carga y sincronización global)
+ */
+async function toggleGuardadoEspacio(idEspacio, triggerEl = null) {
+  const espacio = obtenerEspacioPorId(idEspacio);
+  if (!espacio) return false;
+
+  if (!AppState.user) {
+    const destino = AppState.currentScreen === 'ficha'
+      ? `#ficha?id=${encodeURIComponent(espacio.id)}`
+      : (AppState.currentScreen === 'resultados' ? construirHashResultados() : '#inicio');
+    requerirAutenticacion({
+      hash: destino,
+      actionType: 'guardar',
+      actionLabel: `guardar «${espacio.nombre}»`,
+      spaceId: espacio.id,
+      spaceUuid: espacio.uuid,
+      tipoOportunidad: 'espacio'
+    });
+    return false;
+  }
+
+  const keyOp = `espacio:${espacio.uuid || espacio.id}`;
+  if (AppState.guardandoKeys.has(keyOp)) return false;
+
+  const estabaGuardado = estaEspacioGuardado(espacio);
+  AppState.guardandoKeys.add(keyOp);
+  if (triggerEl) {
+    triggerEl.classList.add('is-saving');
+    triggerEl.disabled = true;
+  }
+
+  try {
+    const res = estabaGuardado
+      ? await eliminarGuardadoSupabase({ espacio, tipoOportunidad: 'espacio' })
+      : await guardarOportunidadSupabase({ espacio, tipoOportunidad: 'espacio' });
+
+    if (!res.ok) {
+      mostrarToast(res.errorMsg || 'Error al actualizar el guardado.');
+      marcarErrorTemporalBoton(triggerEl);
+      return false;
+    }
+
+    sincronizarBotonesGuardado();
+    if (AppState.currentScreen === 'guardados') {
+      renderizarListaGuardados();
+    }
+    return true;
+  } finally {
+    AppState.guardandoKeys.delete(keyOp);
+    if (triggerEl) {
+      triggerEl.classList.remove('is-saving');
+      triggerEl.disabled = false;
+    }
+  }
+}
+
+/**
+ * Conmuta el guardado de una convocatoria asociada a un espacio
+ */
+async function toggleGuardadoConvocatoria(idEspacio, triggerEl = null) {
+  const espacio = obtenerEspacioPorId(idEspacio);
+  if (!espacio || !espacio.convocatoria) return false;
+
+  const convId = espacio.convocatoria.id || null;
+  if (!AppState.user) {
+    const destino = AppState.currentScreen === 'ficha'
+      ? `#ficha?id=${encodeURIComponent(espacio.id)}`
+      : (AppState.currentScreen === 'resultados' ? construirHashResultados() : '#inicio');
+    requerirAutenticacion({
+      hash: destino,
+      actionType: 'guardar_convocatoria',
+      actionLabel: `guardar la convocatoria «${espacio.convocatoria.titulo}»`,
+      spaceId: espacio.id,
+      spaceUuid: espacio.uuid,
+      tipoOportunidad: 'convocatoria',
+      convocatoriaId: convId
+    });
+    return false;
+  }
+
+  const keyOp = `conv:${espacio.uuid || espacio.id}:${convId || ''}`;
+  if (AppState.guardandoKeys.has(keyOp)) return false;
+
+  const estabaGuardada = estaConvocatoriaGuardada(espacio);
+  AppState.guardandoKeys.add(keyOp);
+  if (triggerEl) {
+    triggerEl.classList.add('is-saving');
+    triggerEl.disabled = true;
+  }
+
+  try {
+    const res = estabaGuardada
+      ? await eliminarGuardadoSupabase({ espacio, tipoOportunidad: 'convocatoria', convocatoriaId: convId })
+      : await guardarOportunidadSupabase({ espacio, tipoOportunidad: 'convocatoria', convocatoriaId: convId });
+
+    if (!res.ok) {
+      mostrarToast(res.errorMsg || 'Error al actualizar la convocatoria.');
+      marcarErrorTemporalBoton(triggerEl);
+      return false;
+    }
+
+    sincronizarBotonesGuardado();
+    if (AppState.currentScreen === 'guardados') {
+      renderizarListaGuardados();
+    }
+    return true;
+  } finally {
+    AppState.guardandoKeys.delete(keyOp);
+    if (triggerEl) {
+      triggerEl.classList.remove('is-saving');
+      triggerEl.disabled = false;
+    }
+  }
+}
+
+/**
+ * Sincroniza el estado visual de TODOS los botones de guardado y contadores
+ */
+function actualizarBadgesGuardados() {
+  const conteos = contarGuardadosPorCategoria();
+
+  document.querySelectorAll('[data-guardados-badge]').forEach(el => {
+    if (AppState.user && conteos.todos > 0) {
+      el.textContent = conteos.todos > 99 ? '99+' : String(conteos.todos);
+      el.style.display = 'inline-block';
+    } else {
+      el.textContent = '';
+      el.style.display = 'none';
+    }
+  });
+
+  const totalEl = document.getElementById('perfil-guardados-total');
+  const cTodos = document.getElementById('perfil-count-todos');
+  const cGal = document.getElementById('perfil-count-galerias');
+  const cConv = document.getElementById('perfil-count-convocatorias');
+  const cEsp = document.getElementById('perfil-count-espacios');
+  if (totalEl) totalEl.textContent = String(conteos.todos);
+  if (cTodos) cTodos.textContent = `${conteos.todos} ${conteos.todos === 1 ? 'oportunidad' : 'oportunidades'}`;
+  if (cGal) cGal.textContent = `${conteos.galerias} ${conteos.galerias === 1 ? 'galería' : 'galerías'}`;
+  if (cConv) cConv.textContent = `${conteos.convocatorias} ${conteos.convocatorias === 1 ? 'convocatoria' : 'convocatorias'}`;
+  if (cEsp) cEsp.textContent = `${conteos['espacios-culturales']} ${conteos['espacios-culturales'] === 1 ? 'espacio' : 'espacios'}`;
+}
+
+function sincronizarBotonesGuardado() {
+  // Tarjetas de Inicio y Resultados
+  document.querySelectorAll('[data-save-espacio-btn]').forEach(btn => {
+    const id = btn.getAttribute('data-save-espacio-btn');
+    const esp = obtenerEspacioPorId(id);
+    const saved = esp ? estaEspacioGuardado(esp) : false;
+    btn.classList.toggle('saved', saved);
+    btn.setAttribute('aria-pressed', String(saved));
+    btn.setAttribute('aria-label', saved ? 'Eliminar de guardados' : 'Guardar oportunidad');
+    const icon = btn.querySelector('svg');
+    if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+  });
+
+  // Botones de guardar convocatoria en pestaña Convocatorias
+  document.querySelectorAll('[data-save-conv-espacio-id]').forEach(btn => {
+    const id = btn.getAttribute('data-save-conv-espacio-id');
+    const esp = obtenerEspacioPorId(id);
+    const saved = esp ? estaConvocatoriaGuardada(esp) : false;
+    btn.classList.toggle('saved', saved);
+    btn.setAttribute('aria-pressed', String(saved));
+    btn.setAttribute('aria-label', saved ? 'Eliminar convocatoria guardada' : 'Guardar convocatoria');
+    const icon = btn.querySelector('svg');
+    if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+  });
+
+  // Si estamos viendo la ficha actual, sincronizar todos sus botones
+  if (AppState.selectedSpaceId) {
+    const espFicha = obtenerEspacioPorId(AppState.selectedSpaceId);
+    if (espFicha) {
+      const saved = estaEspacioGuardado(espFicha);
+      const convSaved = estaConvocatoriaGuardada(espFicha);
+
+      const floatBtn = document.getElementById('ficha-bookmark-float-btn');
+      if (floatBtn) {
+        floatBtn.classList.toggle('saved', saved);
+        floatBtn.setAttribute('aria-pressed', String(saved));
+        const icon = floatBtn.querySelector('svg');
+        if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+      }
+
+      const headerBtn = document.getElementById('ficha-btn-guardar-header');
+      if (headerBtn) {
+        headerBtn.className = `btn btn-sm ${saved ? 'btn-primary saved' : 'btn-secondary'}`;
+        headerBtn.textContent = saved ? 'Guardado' : 'Guardar';
+        headerBtn.setAttribute('aria-pressed', String(saved));
+      }
+
+      const barBtn = document.getElementById('ficha-bar-guardar');
+      if (barBtn) {
+        barBtn.className = `btn ${saved ? 'btn-primary saved' : 'btn-secondary'}`;
+        barBtn.textContent = saved ? 'Guardado' : 'Guardar';
+        barBtn.setAttribute('aria-pressed', String(saved));
+      }
+
+      const convBtn = document.getElementById('ficha-btn-guardar-convocatoria');
+      if (convBtn) {
+        convBtn.className = `btn btn-sm ${convSaved ? 'btn-primary saved' : 'btn-secondary'}`;
+        convBtn.setAttribute('aria-pressed', String(convSaved));
+        convBtn.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="${convSaved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>${convSaved ? 'Convocatoria guardada' : 'Guardar convocatoria'}</span>
+        `;
+      }
+    }
+  }
+
+  actualizarBadgesGuardados();
+}
+
+/**
+ * Renderizado de la pantalla Guardados con los 5 estados requeridos:
+ * Sin sesión, Cargando, Error (+ reintentar), Sin guardados, Con guardados
+ */
+async function renderizarPantallaGuardados() {
+  document.querySelectorAll('.guardados-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.getAttribute('data-guardados-tab') === AppState.guardadosTab);
+  });
+
+  const contenedor = document.getElementById('guardados-contenido');
+  const metaBar = document.getElementById('guardados-meta-bar');
+  const schemaNote = document.getElementById('guardados-schema-note');
+  if (!contenedor) return;
+
+  if (schemaNote) schemaNote.style.display = 'none';
+
+  // Estado: SIN SESIÓN
+  if (!AppState.user) {
+    if (metaBar) metaBar.style.display = 'none';
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <h2>Inicia sesión para ver tus guardados</h2>
+        <p>Conserva tus galerías, convocatorias y espacios culturales favoritos vinculados a tu cuenta de adArtem.</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="guardados-btn-login" class="btn btn-primary btn-block auth-btn-pill">Iniciar sesión</button>
+          <button type="button" id="guardados-btn-registro" class="btn btn-secondary btn-block auth-btn-pill">Crear cuenta gratis</button>
+        </div>
+      </div>
+    `;
+    const btnLogin = document.getElementById('guardados-btn-login');
+    const btnReg = document.getElementById('guardados-btn-registro');
+    if (btnLogin) {
+      btnLogin.addEventListener('click', () => {
+        guardarRetornoPendiente({ hash: '#guardados', actionType: 'guardados', actionLabel: 'acceder a tus guardados' });
+        navegarA('#login');
+      });
+    }
+    if (btnReg) {
+      btnReg.addEventListener('click', () => {
+        guardarRetornoPendiente({ hash: '#guardados', actionType: 'guardados', actionLabel: 'acceder a tus guardados' });
+        navegarA('#registro');
+      });
+    }
+    return;
+  }
+
+  // Estado: CARGANDO
+  if (metaBar) metaBar.style.display = 'none';
+  contenedor.innerHTML = `
+    <div class="guardados-state-card">
+      <div class="guardados-spinner" aria-hidden="true"></div>
+      <p>Cargando tus oportunidades guardadas...</p>
+    </div>
+  `;
+
+  await cargarGuardadosUsuario(true);
+  renderizarListaGuardados();
+}
+
+function renderizarListaGuardados() {
+  const contenedor = document.getElementById('guardados-contenido');
+  const metaBar = document.getElementById('guardados-meta-bar');
+  const contador = document.getElementById('guardados-contador-texto');
+  const schemaNote = document.getElementById('guardados-schema-note');
+  if (!contenedor) return;
+
+  if (!AppState.user) return;
+
+  if (schemaNote) {
+    if (!AppState.guardadosEsquemaExtendido) {
+      schemaNote.textContent = 'Nota: public.guardados funciona con el esquema base (galerías y espacios culturales). Ejecuta datos/migracion_fase4_guardados.sql en Supabase para guardar también convocatorias por separado.';
+      schemaNote.style.display = 'block';
+    } else {
+      schemaNote.style.display = 'none';
+    }
+  }
+
+  // Estado: ERROR
+  if (AppState.guardadosError) {
+    if (metaBar) metaBar.style.display = 'none';
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--badge-red)" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </div>
+        <h2>Error al cargar guardados</h2>
+        <p>${escaparHTML(AppState.guardadosError)}</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="guardados-btn-reintentar" class="btn btn-primary btn-block auth-btn-pill">Reintentar</button>
+        </div>
+      </div>
+    `;
+    const btnRetry = document.getElementById('guardados-btn-reintentar');
+    if (btnRetry) btnRetry.addEventListener('click', () => renderizarPantallaGuardados());
+    return;
+  }
+
+  const tabActiva = AppState.guardadosTab || 'todos';
+  const filtrados = (AppState.guardados || []).filter(fila => {
+    if (tabActiva === 'todos') return true;
+    return clasificarGuardado(fila) === tabActiva;
+  });
+
+  // Estado: SIN GUARDADOS
+  if (filtrados.length === 0) {
+    if (metaBar) metaBar.style.display = 'none';
+    const etiquetasTab = {
+      todos: '',
+      galerias: ' en Galerías',
+      convocatorias: ' en Convocatorias',
+      'espacios-culturales': ' en Espacios culturales'
+    };
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <h2>Todavía no has guardado oportunidades${escaparHTML(etiquetasTab[tabActiva] || '')}.</h2>
+        <p>Pulsa el icono de guardado en cualquier galería, convocatoria o espacio cultural para conservarlo aquí.</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="guardados-btn-explorar" class="btn btn-primary btn-block auth-btn-pill">Explorar oportunidades</button>
+        </div>
+      </div>
+    `;
+    const btnExplorar = document.getElementById('guardados-btn-explorar');
+    if (btnExplorar) {
+      btnExplorar.addEventListener('click', () => navegarA(construirHashResultados()));
+    }
+    return;
+  }
+
+  // Estado: CON GUARDADOS
+  if (metaBar && contador) {
+    const n = filtrados.length;
+    contador.innerHTML = `<strong>${n} ${n === 1 ? 'oportunidad guardada' : 'oportunidades guardadas'}</strong>`;
+    metaBar.style.display = 'flex';
+  }
+
+  contenedor.innerHTML = filtrados.map(fila => {
+    const espacio = obtenerEspacioPorUuid(fila.espacio_id);
+    if (!espacio) {
+      return `
+        <article class="guardado-card" data-guardado-row-id="${escaparHTML(fila.id)}">
+          <div class="guardado-card-body">
+            <div class="guardado-card-top">
+              <span class="badge badge-subtle">Oportunidad</span>
+            </div>
+            <div class="guardado-card-title">Registro no disponible en el catálogo actual</div>
+            <div class="guardado-card-footer">
+              <span class="badge badge-green">Guardado</span>
+              <button type="button" class="guardado-remove-btn" data-remove-guardado-id="${escaparHTML(fila.id)}">Eliminar</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    const esConv = fila.tipo_oportunidad === 'convocatoria' && espacio.convocatoria;
+    const cat = clasificarGuardado(fila);
+    const tipoLabel = esConv ? 'Convocatoria' : (cat === 'galerias' ? 'Galería' : 'Espacio cultural');
+    const titulo = esConv ? espacio.convocatoria.titulo : espacio.nombre;
+    const subtitulo = esConv
+      ? `${espacio.nombre} · ${espacio.ciudad}`
+      : `${espacio.ciudad}${espacio.zona ? ` · ${espacio.zona}` : ''}`;
+    const disciplinas = Array.isArray(espacio.disciplinas) ? espacio.disciplinas.slice(0, 3) : [];
+
+    return `
+      <article class="guardado-card" data-open-ficha-id="${escaparHTML(espacio.id)}" data-guardado-row-id="${escaparHTML(fila.id)}">
+        ${espacio.imagen ? `
+          <div class="guardado-card-media">
+            <img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(espacio.nombre)}" loading="lazy">
+          </div>
+        ` : ''}
+        <div class="guardado-card-body">
+          <div class="guardado-card-top">
+            <span class="badge ${esConv ? 'badge-red' : 'badge-subtle'}">${escaparHTML(tipoLabel)}</span>
+            ${esConv && espacio.convocatoria.plazo ? `<span class="badge badge-subtle">${escaparHTML(espacio.convocatoria.plazo)}</span>` : ''}
+          </div>
+          <h2 class="guardado-card-title">${escaparHTML(titulo)}</h2>
+          <div class="guardado-card-meta">${escaparHTML(subtitulo)}</div>
+          ${disciplinas.length > 0 ? `
+            <div class="guardado-card-disciplines">
+              ${disciplinas.map(d => `<span class="badge badge-subtle">${escaparHTML(d)}</span>`).join('')}
+            </div>
+          ` : ''}
+          <div class="guardado-card-footer">
+            <span class="badge badge-green">Guardado</span>
+            <button type="button" class="guardado-remove-btn" data-remove-guardado-id="${escaparHTML(fila.id)}" data-remove-tipo="${escaparHTML(fila.tipo_oportunidad || 'espacio')}" data-remove-espacio-id="${escaparHTML(espacio.id)}">
+              Quitar
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  contenedor.querySelectorAll('.guardado-card').forEach(card => {
+    card.addEventListener('click', async (e) => {
+      const btnRemove = e.target.closest('[data-remove-guardado-id]');
+      if (btnRemove) {
+        e.stopPropagation();
+        const rowId = btnRemove.getAttribute('data-remove-guardado-id');
+        const tipo = btnRemove.getAttribute('data-remove-tipo') || 'espacio';
+        btnRemove.disabled = true;
+        btnRemove.classList.add('is-saving');
+        const res = await eliminarGuardadoSupabase({
+          guardadoRowId: rowId,
+          tipoOportunidad: tipo
+        });
+        if (!res.ok) {
+          mostrarToast(res.errorMsg || 'No se pudo eliminar el guardado.');
+          btnRemove.disabled = false;
+          btnRemove.classList.remove('is-saving');
+          return;
+        }
+        sincronizarBotonesGuardado();
+        renderizarListaGuardados();
+        return;
+      }
+
+      const fichaId = card.getAttribute('data-open-ficha-id');
+      if (fichaId) {
+        navegarA(`#ficha?id=${encodeURIComponent(fichaId)}`);
+      }
+    });
+  });
+}
+
+function configurarEventosGuardados() {
+  document.querySelectorAll('[data-guardados-trigger]').forEach(btn => {
+    btn.addEventListener('click', () => navegarA('#guardados'));
+  });
+
+  const backBtn = document.getElementById('guardados-back-btn');
+  if (backBtn) {
+    backBtn.addEventListener('click', () => navegarA('#inicio'));
+  }
+
+  document.querySelectorAll('.guardados-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const tabName = tab.getAttribute('data-guardados-tab');
+      AppState.guardadosTab = tabName || 'todos';
+      navegarA(`#guardados?tab=${encodeURIComponent(AppState.guardadosTab)}`);
+    });
+  });
+
+  document.querySelectorAll('[data-open-guardados-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tabName = btn.getAttribute('data-open-guardados-tab') || 'todos';
+      AppState.guardadosTab = tabName;
+      navegarA(`#guardados?tab=${encodeURIComponent(tabName)}`);
+    });
+  });
 }

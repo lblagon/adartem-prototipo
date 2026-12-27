@@ -70,12 +70,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1
     FROM pg_constraint c
-    JOIN pg_class t ON t.oid = c.conrelid
-    JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public'
-      AND t.relname = 'perfiles'
+    WHERE c.conrelid = 'public.perfiles'::regclass
       AND c.contype = 'f'
-      AND pg_get_constraintdef(c.oid) LIKE '%auth.users%'
+      AND c.confrelid = 'auth.users'::regclass
   ) THEN
     ALTER TABLE public.perfiles
       ADD CONSTRAINT perfiles_id_fkey
@@ -142,6 +139,8 @@ ALTER TABLE public.perfiles_disciplinas ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.perfiles FROM anon;
 REVOKE ALL ON public.perfiles_disciplinas FROM anon;
+REVOKE DELETE ON public.perfiles FROM authenticated;
+REVOKE UPDATE ON public.perfiles_disciplinas FROM authenticated;
 
 GRANT SELECT, INSERT, UPDATE ON public.perfiles TO authenticated;
 GRANT SELECT, INSERT, DELETE ON public.perfiles_disciplinas TO authenticated;

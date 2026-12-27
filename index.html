@@ -52,15 +52,23 @@
         <a href="#inicio" class="brand-logo" aria-label="adArtem Inicio">
           adArtem<span class="logo-dot">.</span>
         </a>
-        <button id="inicio-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
-          <span class="user-avatar-circle" data-account-avatar>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-              <circle cx="12" cy="7" r="4"></circle>
+        <div class="header-actions-group">
+          <button type="button" class="nav-icon-circle-btn" data-guardados-trigger aria-label="Ver guardados" title="Guardados">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
             </svg>
-          </span>
-          <span data-account-label>Entrar</span>
-        </button>
+            <span class="header-saved-dot" data-guardados-badge style="display: none;"></span>
+          </button>
+          <button id="inicio-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
+            <span class="user-avatar-circle" data-account-avatar>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </span>
+            <span data-account-label>Entrar</span>
+          </button>
+        </div>
       </section>
 
       <!-- Propuesta de Valor y Bienvenida -->
@@ -165,14 +173,22 @@
             </div>
           </form>
         </div>
-        <button id="resultados-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
-          <span class="user-avatar-circle" data-account-avatar>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-              <circle cx="12" cy="7" r="4"></circle>
+        <div class="header-actions-group">
+          <button type="button" class="nav-icon-circle-btn" data-guardados-trigger aria-label="Ver guardados" title="Guardados">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
             </svg>
-          </span>
-        </button>
+            <span class="header-saved-dot" data-guardados-badge style="display: none;"></span>
+          </button>
+          <button id="resultados-account-btn" class="user-account-btn" type="button" data-account-trigger aria-label="Acceder a mi cuenta">
+            <span class="user-avatar-circle" data-account-avatar>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </span>
+          </button>
+        </div>
       </nav>
 
       <!-- Pestañas de Filtro (Figma Standard) -->
@@ -352,9 +368,17 @@
           <span id="ficha-convocatoria-badge" class="badge badge-red">Cierra en 12 días</span>
           <div id="ficha-convocatoria-titulo" class="current-call-title">Título Convocatoria</div>
           <div id="ficha-convocatoria-desc" class="current-call-desc">Descripción detallada</div>
-          <button id="ficha-btn-ver-convocatoria" class="btn btn-secondary btn-sm" style="width: 100%;">
-            Ver convocatoria y bases completas
-          </button>
+          <div class="current-call-actions">
+            <button id="ficha-btn-ver-convocatoria" class="btn btn-secondary btn-sm" type="button">
+              Ver convocatoria y bases completas
+            </button>
+            <button id="ficha-btn-guardar-convocatoria" class="btn btn-secondary btn-sm" type="button" aria-label="Guardar convocatoria">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span>Guardar convocatoria</span>
+            </button>
+          </div>
         </div>
         <p id="ficha-sin-convocatoria" class="muted-empty-inline" style="display: none;">
           Actualmente no hay convocatorias abiertas registradas para este espacio.
@@ -795,27 +819,68 @@
           </form>
         </section>
 
-        <!-- Bloques Figma reservados para Fase 4 (sin datos simulados) -->
+        <!-- Colecciones conectadas a public.guardados (Fase 4) -->
         <section class="account-section-block">
           <div class="account-section-header">
             <h2 class="account-section-title">Colecciones</h2>
-            <span class="account-section-count">Fase 4</span>
+            <span id="perfil-guardados-total" class="account-section-count">0</span>
           </div>
-          <div class="account-list-item account-list-item-muted">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-            </svg>
-            <div>
-              <div class="account-list-title">Espacios guardados</div>
-              <div class="account-list-sub">La persistencia de colecciones y favoritos se activará en la siguiente fase.</div>
-            </div>
+          <div id="perfil-colecciones-lista" class="account-collections-list">
+            <button type="button" class="account-collection-link" data-open-guardados-tab="todos">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <div class="account-collection-meta">
+                <div class="account-list-title">Todos los guardados</div>
+                <div id="perfil-count-todos" class="account-list-sub">0</div>
+              </div>
+              <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="account-collection-link" data-open-guardados-tab="galerias">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <div class="account-collection-meta">
+                <div class="account-list-title">Galerías</div>
+                <div id="perfil-count-galerias" class="account-list-sub">0</div>
+              </div>
+              <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="account-collection-link" data-open-guardados-tab="convocatorias">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <div class="account-collection-meta">
+                <div class="account-list-title">Convocatorias</div>
+                <div id="perfil-count-convocatorias" class="account-list-sub">0</div>
+              </div>
+              <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="account-collection-link" data-open-guardados-tab="espacios-culturales">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <div class="account-collection-meta">
+                <div class="account-list-title">Espacios culturales</div>
+                <div id="perfil-count-espacios" class="account-list-sub">0</div>
+              </div>
+              <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
           </div>
         </section>
 
         <section class="account-section-block">
           <div class="account-section-header">
             <h2 class="account-section-title">Alertas activas</h2>
-            <span class="account-section-count">Fase 4</span>
+            <span class="account-section-count">Fase 5</span>
           </div>
           <div class="account-list-item account-list-item-muted">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -832,6 +897,45 @@
         <button type="button" id="perfil-logout-btn" class="btn btn-secondary btn-block auth-btn-pill btn-danger-outline">
           Cerrar sesión
         </button>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         PANTALLA 8: GUARDADOS (FASE 4 · Conectada a public.guardados)
+         ====================================================================== -->
+    <main id="screen-guardados" class="screen-view account-screen">
+      <nav class="account-topbar" aria-label="Navegación de guardados">
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <button type="button" class="account-back-inicio" id="guardados-back-btn" aria-label="Volver a Inicio">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>Inicio</span>
+        </button>
+      </nav>
+
+      <section class="guardados-header">
+        <h1 class="account-heading">Guardados</h1>
+        <p class="guardados-subtitle">Tus galerías, convocatorias y espacios culturales conservados en Supabase.</p>
+      </section>
+
+      <nav class="filter-tabs-bar guardados-tabs-bar" aria-label="Filtrar guardados por tipo">
+        <button type="button" class="filter-tab guardados-tab active" data-guardados-tab="todos">Todos</button>
+        <button type="button" class="filter-tab guardados-tab" data-guardados-tab="galerias">Galerías</button>
+        <button type="button" class="filter-tab guardados-tab" data-guardados-tab="convocatorias">Convocatorias</button>
+        <button type="button" class="filter-tab guardados-tab" data-guardados-tab="espacios-culturales">Espacios culturales</button>
+      </nav>
+
+      <div id="guardados-schema-note" class="guardados-schema-note" style="display: none;"></div>
+
+      <section class="guardados-meta-bar" id="guardados-meta-bar" style="display: none;">
+        <span id="guardados-contador-texto"></span>
+        <span class="badge badge-green" style="font-size: 11px;">● Supabase</span>
+      </section>
+
+      <section id="guardados-contenido" class="guardados-container">
+        <!-- Renderizado dinámicamente según estado real: cargando, sin sesión, error, vacío o lista -->
       </section>
     </main>
 

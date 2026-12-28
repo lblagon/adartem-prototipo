@@ -51,7 +51,19 @@ const AppState = {
   guardadosCargados: false,
   guardadosEsquemaExtendido: true,
   guardadosTab: 'todos',
-  guardandoKeys: new Set()
+  guardandoKeys: new Set(),
+
+  // FASE 5: Alertas personalizadas (frontend preparado para Supabase public.alertas)
+  alertas: [],
+  alertasCargando: false,
+  alertasError: '',
+  alertasCargadas: false,
+  alertasBackendDisponible: true,
+  alertaEditandoId: null,
+  alertaFormAbierto: false,
+  alertaPrefill: null,
+  alertaBusy: false,
+  alertaOperandoIds: new Set()
 };
 
 // Catálogo mínimo de respaldo por si falla la carga de public.disciplinas
@@ -410,9 +422,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   configurarEventosGlobales();
   configurarEventosAuth();
   configurarEventosGuardados();
+  configurarEventosAlertas();
   actualizarDatalistCiudades();
   actualizarBotonesCuenta();
   actualizarBadgesGuardados();
+  actualizarBadgesAlertas();
   if (!tieneCallbackAuth || AppState.isRecoveryMode || !tieneParametrosAuthEnURL()) {
     procesarRutaHash();
   }
@@ -542,6 +556,18 @@ function coincideTextoBusqueda(espacio, consulta) {
   return terminos.every(t => campos.includes(t));
 }
 
+const CIUDADES_ESPANA_RECONOCIDAS = [
+  'Castellón de la Plana', 'Santiago de Compostela', 'San Sebastián', 'Las Palmas de Gran Canaria',
+  'Palma de Mallorca', 'Santa Cruz de Tenerife', 'Alcalá de Henares', 'Jerez de la Frontera',
+  'Madrid', 'Valencia', 'València', 'Barcelona', 'Sevilla', 'Zaragoza', 'Málaga', 'Murcia',
+  'Palma', 'Bilbao', 'Alicante', 'Alacant', 'Córdoba', 'Valladolid', 'Vigo', 'Gijón',
+  'A Coruña', 'Granada', 'Vitoria', 'Gasteiz', 'Elche', 'Oviedo', 'Pamplona', 'Santander',
+  'Castellón', 'Castelló', 'Salamanca', 'Toledo', 'Tarragona', 'Girona', 'Lleida', 'Cádiz',
+  'Almería', 'Huelva', 'Jaén', 'León', 'Burgos', 'Albacete', 'Logroño', 'Badajoz', 'Cáceres',
+  'Ourense', 'Lugo', 'Pontevedra', 'Cuenca', 'Guadalajara', 'Segovia', 'Ávila', 'Soria',
+  'Teruel', 'Huesca', 'Palencia', 'Zamora', 'Ciudad Real', 'Ceuta', 'Melilla', 'Alcoy', 'Reus'
+];
+
 function extraerCiudadDeConsulta(consulta) {
   const qNorm = normalizarTexto(consulta);
   if (!qNorm) return { ciudad: null, resto: '' };
@@ -550,10 +576,13 @@ function extraerCiudadDeConsulta(consulta) {
     return { ciudad: 'todas', resto: '' };
   }
 
-  const ciudades = obtenerCiudadesDisponibles();
-  for (const ciudad of ciudades) {
+  const ciudadesCatalogo = obtenerCiudadesDisponibles();
+  const candidatas = [...ciudadesCatalogo, ...CIUDADES_ESPANA_RECONOCIDAS]
+    .sort((a, b) => b.length - a.length);
+
+  for (const ciudad of candidatas) {
     const cNorm = normalizarTexto(ciudad);
-    const regex = new RegExp(`(^|\\s)${cNorm}(\\s|$)`, 'i');
+    const regex = new RegExp(`(^|\\s)${cNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'i');
     if (regex.test(qNorm)) {
       const resto = qNorm.replace(regex, ' ').replace(/\s+/g, ' ').trim();
       return { ciudad, resto };
@@ -763,20 +792,57 @@ async function obtenerEspaciosSupabase() {
   return deduplicarEspacios(normalizados);
 }
 
+function validarRutaImagen(ruta) {
+  const r = String(ruta || '').trim();
+  return r ? r : null;
+}
+
+function manejarErrorImagen(imgEl) {
+  if (!imgEl) return;
+  imgEl.style.display = 'none';
+  const parent = imgEl.parentElement;
+  if (!parent) return;
+  const placeholder = parent.querySelector('.media-placeholder, .media-placeholder-thumb');
+  if (placeholder) placeholder.style.display = 'flex';
+}
+
+function renderizarMediaHTML(espacio, esMini = false) {
+  const tieneImg = Boolean(espacio && espacio.imagen);
+  const alt = espacio ? `${espacio.nombre} · ${espacio.ciudad}` : 'Espacio cultural en adArtem';
+  const tipo = (espacio && (espacio.tipo || 'Espacio')) || 'Espacio';
+
+  if (esMini) {
+    return `
+      ${tieneImg ? `<img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(alt)}" class="auth-featured-card-img" loading="lazy" onerror="manejarErrorImagen(this);">` : ''}
+      <div class="media-placeholder-thumb" style="display: ${tieneImg ? 'none' : 'flex'};" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+          <circle cx="8.5" cy="8.5" r="1.5"></circle>
+          <polyline points="21 15 16 10 5 21"></polyline>
+        </svg>
+        <span class="media-placeholder-text">Sin imagen</span>
+      </div>
+    `;
+  }
+
+  return `
+    ${tieneImg ? `<img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(alt)}" loading="lazy" onerror="manejarErrorImagen(this);">` : ''}
+    <div class="media-placeholder" style="display: ${tieneImg ? 'none' : 'flex'};" aria-label="${escaparHTML(`${alt} (sin imagen disponible)`)}">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+        <polyline points="21 15 16 10 5 21"></polyline>
+      </svg>
+      <span class="media-placeholder-text">${escaparHTML(tipo)} · Imagen no disponible</span>
+    </div>
+  `;
+}
+
 /**
  * Normaliza y enriquece una fila proveniente de la tabla 'espacios' de Supabase
- * respetando sus disciplinas y convocatorias reales (JSONB o tablas relacionadas).
+ * respetando sus disciplinas, convocatorias e imagen reales (sin atribuir fotos ficticias).
  */
 function normalizarEspacioSupabase(fila, idx, disciplinasRel = [], convocatoriaRel = null) {
-  const imagenes = [
-    'img/galeria-umbral.svg',
-    'img/espacio-croma.svg',
-    'img/galeria-nexo.svg',
-    'img/estudio-prisma.svg',
-    'img/galeria-agora.svg',
-    'img/taller-materia.svg'
-  ];
-
   // Priorizar fila.slug para garantizar compatibilidad con identificadores semánticos y favoritos
   const idStr = fila.slug || (fila.id ? String(fila.id) : `supabase-espacio-${idx}`);
   const nombre = fila.nombre || `Espacio ${idx + 1}`;
@@ -815,7 +881,7 @@ function normalizarEspacioSupabase(fila, idx, disciplinasRel = [], convocatoriaR
       : (fila.tiempoCierre || null),
     descripcion: fila.descripcion || 'Espacio expositivo y de difusión artística registrado en Supabase.',
     web_url: fila.web_url || '',
-    imagen: fila.imagen || imagenes[idx % imagenes.length],
+    imagen: validarRutaImagen(fila.imagen),
     contacto: fila.contacto || {
       responsable: 'Coordinación de Exposiciones',
       cargo: 'Responsable Curatorial',
@@ -922,6 +988,10 @@ async function procesarRutaHash() {
     }
     mostrarPantalla('screen-guardados');
     await renderizarPantallaGuardados();
+  } else if (ruta === 'alertas') {
+    AppState.currentScreen = 'alertas';
+    mostrarPantalla('screen-alertas');
+    await renderizarPantallaAlertas();
   } else if (ruta === 'resultados') {
     AppState.currentScreen = 'resultados';
     if (params.has('city')) AppState.selectedCity = params.get('city') || 'Madrid';
@@ -1029,9 +1099,21 @@ function renderizarChipsDisciplina(contenedor, incluirTodas, onClickDisciplina, 
 }
 
 /**
- * Renderizado de Pantalla 1: INICIO (mismos criterios de ciudad y filtros que Resultados)
+ * Renderizado de Pantalla 1: INICIO
+ * Diferenciada para Invitado (propuesta clara + buscador libre + tipos + acceso)
+ * y Usuario autenticado (preferencias reales + actividad + oportunidades).
  */
 function renderizarPantallaInicio() {
+  const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
+  const cityInput = document.getElementById('inicio-city-input');
+  const cityClear = document.getElementById('inicio-city-clear');
+  if (cityInput && document.activeElement !== cityInput) {
+    cityInput.value = esTodas ? '' : (AppState.selectedCity || '');
+  }
+  if (cityClear && cityInput) {
+    cityClear.classList.toggle('visible', cityInput.value.trim().length > 0);
+  }
+
   const inputInicio = document.getElementById('inicio-search-input');
   const clearInicio = document.getElementById('inicio-search-clear');
   if (inputInicio && document.activeElement !== inputInicio) {
@@ -1041,11 +1123,46 @@ function renderizarPantallaInicio() {
     clearInicio.classList.toggle('visible', inputInicio.value.trim().length > 0);
   }
 
-  // Render chips de ciudad (sincronizados con Resultados)
+  const tipoInicio = document.getElementById('inicio-tipo-select');
+  if (tipoInicio) {
+    tipoInicio.value = AppState.selectedOpportunityType || 'todos';
+  }
+
+  // Render chips rápidos de ciudades registradas + Todas
   renderizarChipsCiudad(document.getElementById('inicio-city-chips'), (city) => {
     AppState.selectedCity = city;
     renderizarPantallaInicio();
   });
+
+  const autenticado = Boolean(AppState.user);
+  const heroTitle = document.getElementById('inicio-hero-title');
+  const heroSubtitle = document.getElementById('inicio-hero-subtitle');
+  const guestView = document.getElementById('inicio-guest-view');
+  const authView = document.getElementById('inicio-auth-view');
+
+  if (guestView) guestView.style.display = autenticado ? 'none' : 'flex';
+  if (authView) authView.style.display = autenticado ? 'flex' : 'none';
+
+  if (!autenticado) {
+    if (heroTitle) heroTitle.textContent = 'Encuentra dónde vender y exponer tu arte cerca de ti';
+    if (heroSubtitle) heroSubtitle.textContent = 'Descubre galerías, convocatorias y espacios culturales en toda España sin necesidad de registrarte.';
+    renderizarInicioInvitado();
+    return;
+  }
+
+  // Home autenticada con saludo y preferencias reales (sin personalización ficticia)
+  const nombreUsuario = (AppState.perfil && AppState.perfil.nombre_completo) ||
+    (AppState.user && AppState.user.user_metadata && AppState.user.user_metadata.nombre_completo) || '';
+  const primerNombre = nombreUsuario ? nombreUsuario.trim().split(/\s+/)[0] : '';
+
+  if (heroTitle) {
+    heroTitle.textContent = primerNombre ? `Hola, ${primerNombre}` : 'Tu espacio en adArtem';
+  }
+  if (heroSubtitle) {
+    heroSubtitle.textContent = 'Explora oportunidades reales por ubicación, disciplina o tipo de espacio.';
+  }
+
+  renderizarBannerPreferenciasInicio();
 
   // Render chips de disciplinas reales desde public.disciplinas
   renderizarChipsDisciplina(
@@ -1067,7 +1184,6 @@ function renderizarPantallaInicio() {
     query: ''
   });
 
-  const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
   const etiquetaCiudad = esTodas ? 'Todas las ciudades' : AppState.selectedCity;
 
   const subtituloUbicacion = document.getElementById('inicio-ubicacion-subtitulo');
@@ -1105,16 +1221,141 @@ function renderizarPantallaInicio() {
   if (espaciosCiudad.length === 0) {
     contenedorOportunidades.innerHTML = `
       <div class="empty-results-card">
-        <div class="empty-results-title">Sin espacios en ${escaparHTML(etiquetaCiudad)}</div>
-        <p class="empty-results-desc">Prueba seleccionando otra ciudad para explorar galerías y convocatorias disponibles.</p>
+        <div class="empty-results-title">Todavía no tenemos oportunidades registradas en ${escaparHTML(etiquetaCiudad)}.</div>
+        <p class="empty-results-desc">Puedes cambiar de ciudad o explorar todos los espacios disponibles en la plataforma.</p>
+        <div class="empty-results-actions">
+          <button type="button" id="inicio-empty-cambiar" class="btn btn-secondary btn-sm">Cambiar ubicación</button>
+          <button type="button" id="inicio-empty-todas" class="btn btn-primary btn-sm">Explorar otras ciudades</button>
+        </div>
       </div>
     `;
+    document.getElementById('inicio-empty-cambiar')?.addEventListener('click', () => {
+      const inp = document.getElementById('inicio-city-input');
+      if (inp) { inp.focus(); inp.select(); }
+    });
+    document.getElementById('inicio-empty-todas')?.addEventListener('click', () => {
+      AppState.selectedCity = 'todas';
+      renderizarPantallaInicio();
+    });
     return;
   }
 
   const destacados = espaciosCiudad.slice(0, 2);
   contenedorOportunidades.innerHTML = destacados.map(espacio => crearTarjetaHTML(espacio)).join('');
   activarEventosTarjetas(contenedorOportunidades);
+}
+
+function renderizarInicioInvitado() {
+  const contenedor = document.getElementById('inicio-opportunity-types');
+  const exploreAllLink = document.getElementById('inicio-guest-explore-all');
+  const fuente = deduplicarEspacios(obtenerFuenteEspacios());
+
+  if (exploreAllLink) {
+    exploreAllLink.href = construirHashResultados({ city: AppState.selectedCity || 'todas', tab: 'todos' });
+  }
+  if (!contenedor) return;
+
+  const totalGalerias = fuente.filter(esGaleriaEspacio).length;
+  const totalEspaciosCult = fuente.filter(e => !esGaleriaEspacio(e)).length;
+  const totalConvocatorias = fuente.filter(e => Boolean(e.convocatoria)).length;
+
+  const tipos = [
+    {
+      id: 'galeria',
+      tab: 'galerias',
+      titulo: 'Galerías de arte',
+      desc: 'Espacios expositivos comerciales e independientes que reciben dossiers.',
+      count: totalGalerias
+    },
+    {
+      id: 'convocatoria',
+      tab: 'convocatorias',
+      titulo: 'Convocatorias abiertas',
+      desc: 'Premios, exposiciones colectivas y residencias con plazo activo.',
+      count: totalConvocatorias
+    },
+    {
+      id: 'espacio-cultural',
+      tab: 'todos',
+      titulo: 'Espacios culturales',
+      desc: 'Centros creativos, talleres y laboratorios multidisciplinares.',
+      count: totalEspaciosCult
+    }
+  ];
+
+  contenedor.innerHTML = tipos.map(t => `
+    <button type="button" class="opportunity-type-card" data-guest-type="${escaparHTML(t.id)}" data-guest-tab="${escaparHTML(t.tab)}">
+      <div>
+        <div class="opportunity-type-title">${escaparHTML(t.titulo)}</div>
+        <div class="opportunity-type-desc">${escaparHTML(t.desc)}</div>
+      </div>
+      <div class="opportunity-type-right">
+        <span class="badge badge-subtle">${t.count}</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    </button>
+  `).join('');
+
+  contenedor.querySelectorAll('.opportunity-type-card').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tipo = btn.getAttribute('data-guest-type') || 'todos';
+      const tab = btn.getAttribute('data-guest-tab') || 'todos';
+      const cityInput = document.getElementById('inicio-city-input');
+      if (cityInput && cityInput.value.trim()) {
+        AppState.selectedCity = cityInput.value.trim();
+      } else if (!AppState.selectedCity) {
+        AppState.selectedCity = 'todas';
+      }
+      AppState.selectedOpportunityType = tipo === 'convocatoria' ? 'todos' : tipo;
+      AppState.activeTab = tab;
+      navegarA(construirHashResultados());
+    });
+  });
+}
+
+function renderizarBannerPreferenciasInicio() {
+  const banner = document.getElementById('inicio-prefs-banner');
+  if (!banner) return;
+
+  const ciudadPerfil = (AppState.perfil && AppState.perfil.ciudad_residencia) ? AppState.perfil.ciudad_residencia.trim() : '';
+  const discIds = [...(AppState.perfilDisciplinasIds || [])];
+
+  if (!ciudadPerfil && discIds.length === 0) {
+    banner.innerHTML = `
+      <div class="inicio-prefs-copy">
+        <div class="inicio-prefs-title">Personaliza tus preferencias</div>
+        <div class="inicio-prefs-desc">Todavía no has configurado tu ciudad ni tus disciplinas en tu perfil.</div>
+      </div>
+      <a href="#perfil" class="btn btn-secondary btn-sm">Configurar preferencias</a>
+    `;
+    return;
+  }
+
+  const partes = [];
+  if (ciudadPerfil) partes.push(`Ciudad: ${ciudadPerfil}`);
+  if (discIds.length > 0) {
+    partes.push(`Disciplinas: ${discIds.map(id => obtenerNombreDisciplinaPorId(id)).join(', ')}`);
+  }
+
+  banner.innerHTML = `
+    <div class="inicio-prefs-copy">
+      <div class="inicio-prefs-title">Tus preferencias activas</div>
+      <div class="inicio-prefs-desc">${escaparHTML(partes.join(' · '))}</div>
+    </div>
+    <button type="button" id="inicio-btn-usar-prefs" class="btn btn-primary btn-sm">Ver para mí</button>
+  `;
+
+  document.getElementById('inicio-btn-usar-prefs')?.addEventListener('click', () => {
+    if (ciudadPerfil) AppState.selectedCity = ciudadPerfil;
+    if (discIds.length > 0) {
+      const primera = obtenerCatalogoDisciplinas().find(d => d.id === discIds[0]);
+      if (primera) AppState.selectedDiscipline = primera.slug;
+    }
+    AppState.activeTab = 'todos';
+    navegarA(construirHashResultados());
+  });
 }
 
 /**
@@ -1155,6 +1396,17 @@ async function renderizarPantallaResultados() {
     await cargarEspaciosParaResultados();
   }
 
+  // Sincronizar campo libre de ciudad en Resultados
+  const cityInputRes = document.getElementById('resultados-city-input');
+  const cityClearRes = document.getElementById('resultados-city-clear');
+  const esTodasCiudad = normalizarTexto(AppState.selectedCity) === 'todas';
+  if (cityInputRes && document.activeElement !== cityInputRes) {
+    cityInputRes.value = esTodasCiudad ? '' : (AppState.selectedCity || '');
+  }
+  if (cityClearRes && cityInputRes) {
+    cityClearRes.classList.toggle('visible', cityInputRes.value.trim().length > 0);
+  }
+
   // Render chips dinámicos de ciudad y disciplina
   renderizarChipsCiudad(document.getElementById('resultados-city-chips'), (city) => {
     AppState.selectedCity = city;
@@ -1183,11 +1435,7 @@ async function renderizarPantallaResultados() {
   }
   const btnCierreAlertas = document.getElementById('btn-cierre-alertas');
   if (btnCierreAlertas) {
-    const keyAlerta = normalizarTexto(AppState.selectedCity || 'todas');
-    const activa = Boolean(AppState.alertasPorCiudad[keyAlerta]);
-    btnCierreAlertas.textContent = activa
-      ? `Alertas activas para ${etiquetaCiudad} ✓`
-      : `Activar alertas para ${etiquetaCiudad}`;
+    btnCierreAlertas.textContent = `Configurar alertas para ${etiquetaCiudad}`;
   }
 
   // Aplicar TODOS los filtros combinables de manera consistente
@@ -1244,6 +1492,11 @@ async function renderizarPantallaResultados() {
 
 function renderizarEstadoSinResultados(contenedor, etiquetaCiudad) {
   const esTodas = normalizarTexto(AppState.selectedCity) === 'todas';
+  const espaciosEnCiudad = esTodas
+    ? obtenerFuenteEspacios()
+    : obtenerEspaciosFiltrados({ city: AppState.selectedCity, discipline: '', tipo: 'todos', query: '' });
+  const ciudadSinRegistros = !esTodas && espaciosEnCiudad.length === 0;
+
   const partes = [];
   if (!esTodas) partes.push(`ciudad: ${AppState.selectedCity}`);
   if (AppState.selectedDiscipline) partes.push(`disciplina: ${obtenerEtiquetaDisciplina(AppState.selectedDiscipline)}`);
@@ -1257,21 +1510,40 @@ function renderizarEstadoSinResultados(contenedor, etiquetaCiudad) {
   }
   if (AppState.searchQuery && AppState.searchQuery.trim()) partes.push(`texto: «${AppState.searchQuery.trim()}»`);
 
+  const titulo = ciudadSinRegistros
+    ? `Todavía no tenemos oportunidades registradas en ${AppState.selectedCity}.`
+    : 'No se encontraron resultados';
+  const desc = ciudadSinRegistros
+    ? 'Puedes cambiar de ubicación o explorar las oportunidades disponibles en otras ciudades de España.'
+    : `No hay espacios que coincidan con los filtros actuales${partes.length ? ` (${escaparHTML(partes.join(', '))})` : ''}.`;
+
   contenedor.innerHTML = `
     <div class="empty-results-card">
-      <div class="empty-results-title">No se encontraron resultados</div>
-      <p class="empty-results-desc">
-        No hay espacios que coincidan con los filtros actuales${partes.length ? ` (${escaparHTML(partes.join(', '))})` : ''}.
-      </p>
+      <div class="empty-results-title">${escaparHTML(titulo)}</div>
+      <p class="empty-results-desc">${desc}</p>
       <div class="empty-results-actions">
-        <button type="button" id="empty-btn-limpiar" class="btn btn-primary btn-sm">Limpiar filtros</button>
-        ${!esTodas ? `<button type="button" id="empty-btn-todas-ciudades" class="btn btn-secondary btn-sm">Buscar en todas las ciudades</button>` : ''}
+        ${!ciudadSinRegistros ? `<button type="button" id="empty-btn-limpiar" class="btn btn-primary btn-sm">Limpiar filtros</button>` : ''}
+        <button type="button" id="empty-btn-cambiar-ubicacion" class="btn btn-secondary btn-sm">Cambiar ubicación</button>
+        ${!esTodas ? `<button type="button" id="empty-btn-todas-ciudades" class="btn ${ciudadSinRegistros ? 'btn-primary' : 'btn-secondary'} btn-sm">Explorar otras ciudades</button>` : ''}
       </div>
     </div>
   `;
 
   const btnClear = document.getElementById('empty-btn-limpiar');
   if (btnClear) btnClear.addEventListener('click', limpiarFiltrosResultados);
+
+  const btnCambiar = document.getElementById('empty-btn-cambiar-ubicacion');
+  if (btnCambiar) {
+    btnCambiar.addEventListener('click', () => {
+      const inputCiudad = document.getElementById('resultados-city-input');
+      if (inputCiudad) {
+        inputCiudad.focus();
+        inputCiudad.select();
+        inputCiudad.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
+
   const btnTodas = document.getElementById('empty-btn-todas-ciudades');
   if (btnTodas) {
     btnTodas.addEventListener('click', () => {
@@ -1426,9 +1698,25 @@ function renderizarPantallaFicha(idEspacio) {
   const convGuardada = estaConvocatoriaGuardada(espacio);
   const esSiguiendo = AppState.siguiendo.has(espacio.id);
 
-  // Portada y navegación
+  // Portada y navegación (imagen real o placeholder neutro sin fotos ficticias)
   const coverImg = document.getElementById('ficha-cover-img');
-  if (coverImg) coverImg.src = espacio.imagen;
+  const coverPlaceholder = document.getElementById('ficha-cover-placeholder');
+  const placeholderLabel = document.getElementById('ficha-placeholder-label');
+  if (coverImg && coverPlaceholder) {
+    if (espacio.imagen) {
+      coverImg.src = espacio.imagen;
+      coverImg.alt = `${espacio.nombre} · ${espacio.ciudad}`;
+      coverImg.style.display = 'block';
+      coverPlaceholder.style.display = 'none';
+    } else {
+      coverImg.removeAttribute('src');
+      coverImg.style.display = 'none';
+      if (placeholderLabel) {
+        placeholderLabel.textContent = `${espacio.tipo || 'Espacio'} · Imagen no disponible`;
+      }
+      coverPlaceholder.style.display = 'flex';
+    }
+  }
 
   const bookmarkBtn = document.getElementById('ficha-bookmark-float-btn');
   if (bookmarkBtn) {
@@ -1618,7 +1906,7 @@ function crearTarjetaHTML(espacio) {
   return `
     <article class="space-card" data-id="${escaparHTML(espacio.id)}">
       <div class="space-card-media">
-        <img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(espacio.nombre)}" loading="lazy">
+        ${renderizarMediaHTML(espacio, false)}
         <button type="button" class="space-card-bookmark-btn ${esFavorito ? 'saved' : ''}" data-id="${escaparHTML(espacio.id)}" data-save-espacio-btn="${escaparHTML(espacio.id)}" aria-label="${esFavorito ? 'Eliminar de guardados' : 'Guardar oportunidad'}" aria-pressed="${esFavorito}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${esFavorito ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
@@ -1725,10 +2013,37 @@ function mostrarToast(mensaje) {
  * Configuración de Eventos de la Interfaz
  */
 function configurarEventosGlobales() {
-  // 1. Buscador en Pantalla Inicio (detecta ciudad o texto libre)
+  // 1. Buscador unificado en Pantalla Inicio (ubicación libre + texto + tipo)
   const searchFormInicio = document.getElementById('inicio-search-form');
+  const cityInputInicio = document.getElementById('inicio-city-input');
+  const cityClearInicio = document.getElementById('inicio-city-clear');
   const searchInputInicio = document.getElementById('inicio-search-input');
   const searchClearInicio = document.getElementById('inicio-search-clear');
+  const tipoSelectInicio = document.getElementById('inicio-tipo-select');
+
+  if (cityInputInicio) {
+    cityInputInicio.addEventListener('input', () => {
+      if (cityClearInicio) {
+        cityClearInicio.classList.toggle('visible', cityInputInicio.value.trim().length > 0);
+      }
+    });
+    if (cityClearInicio) {
+      cityClearInicio.addEventListener('click', () => {
+        cityInputInicio.value = '';
+        AppState.selectedCity = 'todas';
+        cityClearInicio.classList.remove('visible');
+        renderizarPantallaInicio();
+        cityInputInicio.focus();
+      });
+    }
+  }
+
+  if (tipoSelectInicio) {
+    tipoSelectInicio.addEventListener('change', () => {
+      AppState.selectedOpportunityType = tipoSelectInicio.value || 'todos';
+    });
+  }
+
   if (searchFormInicio && searchInputInicio) {
     searchInputInicio.addEventListener('input', () => {
       if (searchClearInicio) {
@@ -1745,11 +2060,56 @@ function configurarEventosGlobales() {
     }
     searchFormInicio.addEventListener('submit', (e) => {
       e.preventDefault();
+      const cityRaw = cityInputInicio ? cityInputInicio.value.trim() : '';
       const raw = searchInputInicio.value.trim();
-      const { ciudad, resto } = extraerCiudadDeConsulta(raw);
-      if (ciudad) AppState.selectedCity = ciudad;
-      AppState.searchQuery = ciudad ? resto : raw;
-      AppState.activeTab = 'todos';
+      const tipoVal = tipoSelectInicio ? (tipoSelectInicio.value || 'todos') : 'todos';
+
+      if (cityRaw) {
+        AppState.selectedCity = normalizarTexto(cityRaw) === 'todas' || normalizarTexto(cityRaw) === 'todas las ciudades'
+          ? 'todas'
+          : cityRaw;
+        AppState.searchQuery = raw;
+      } else {
+        const { ciudad, resto } = extraerCiudadDeConsulta(raw);
+        if (ciudad) {
+          AppState.selectedCity = ciudad;
+          AppState.searchQuery = resto;
+        } else {
+          AppState.selectedCity = 'todas';
+          AppState.searchQuery = raw;
+        }
+      }
+
+      AppState.selectedOpportunityType = tipoVal;
+      AppState.activeTab = tipoVal === 'convocatoria' ? 'convocatorias' : 'todos';
+      navegarA(construirHashResultados());
+    });
+  }
+
+  // 2. Filtro de ciudad libre + Buscador en Pantalla Resultados
+  const cityFormResultados = document.getElementById('resultados-city-form');
+  const cityInputResultados = document.getElementById('resultados-city-input');
+  const cityClearResultados = document.getElementById('resultados-city-clear');
+  if (cityFormResultados && cityInputResultados) {
+    cityInputResultados.addEventListener('input', () => {
+      if (cityClearResultados) {
+        cityClearResultados.classList.toggle('visible', cityInputResultados.value.trim().length > 0);
+      }
+    });
+    if (cityClearResultados) {
+      cityClearResultados.addEventListener('click', () => {
+        cityInputResultados.value = '';
+        AppState.selectedCity = 'todas';
+        cityClearResultados.classList.remove('visible');
+        navegarA(construirHashResultados());
+      });
+    }
+    cityFormResultados.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = cityInputResultados.value.trim();
+      AppState.selectedCity = (!val || normalizarTexto(val) === 'todas' || normalizarTexto(val) === 'todas las ciudades')
+        ? 'todas'
+        : val;
       navegarA(construirHashResultados());
     });
   }
@@ -1836,21 +2196,19 @@ function configurarEventosGlobales() {
   const btnCierreAlertas = document.getElementById('btn-cierre-alertas');
   if (btnCierreAlertas) {
     btnCierreAlertas.addEventListener('click', () => {
-      const keyAlerta = normalizarTexto(AppState.selectedCity || 'todas');
-      const etiqueta = keyAlerta === 'todas' ? 'todas las ciudades' : AppState.selectedCity;
+      const prefill = obtenerPrefillDesdeFiltrosActuales();
+      const etiqueta = prefill.ciudad === 'todas' ? 'todas las ciudades' : prefill.ciudad;
+      AppState.alertaPrefill = prefill;
       if (!AppState.user) {
         requerirAutenticacion({
-          hash: construirHashResultados(),
+          hash: '#alertas',
           actionType: 'alertas',
-          actionLabel: `activar alertas en ${etiqueta}`
+          actionLabel: `configurar alertas en ${etiqueta}`
         });
         return;
       }
-      AppState.alertasPorCiudad[keyAlerta] = !AppState.alertasPorCiudad[keyAlerta];
-      mostrarToast(AppState.alertasPorCiudad[keyAlerta] ? `✓ Alertas activadas temporalmente para ${etiqueta}` : `Alertas desactivadas para ${etiqueta}`);
-      btnCierreAlertas.textContent = AppState.alertasPorCiudad[keyAlerta]
-        ? `Alertas activas para ${etiqueta} ✓`
-        : `Activar alertas para ${etiqueta}`;
+      AppState.alertaFormAbierto = true;
+      navegarA('#alertas');
     });
   }
 
@@ -1899,17 +2257,29 @@ function configurarEventosGlobales() {
   const btnBarraAlertas = document.getElementById('ficha-bar-alertas');
   if (btnBarraAlertas) {
     btnBarraAlertas.addEventListener('click', () => {
+      const espacio = obtenerEspacioPorId(AppState.selectedSpaceId);
+      const tipos = ['convocatoria'];
+      if (espacio) {
+        tipos.unshift(esGaleriaEspacio(espacio) ? 'galeria' : 'espacio-cultural');
+      } else {
+        tipos.unshift('galeria', 'espacio-cultural');
+      }
+      AppState.alertaPrefill = {
+        ciudad: (espacio && espacio.ciudad) || AppState.selectedCity || 'todas',
+        disciplinaId: '',
+        tiposOportunidad: [...new Set(tipos)]
+      };
       if (!AppState.user) {
-        const espacio = obtenerEspacioPorId(AppState.selectedSpaceId);
         requerirAutenticacion({
-          hash: `#ficha?id=${encodeURIComponent(AppState.selectedSpaceId)}`,
+          hash: '#alertas',
           actionType: 'alertas',
-          actionLabel: espacio ? `activar alertas de «${espacio.nombre}»` : 'activar alertas de este espacio',
+          actionLabel: espacio ? `crear alerta para «${espacio.nombre}»` : 'configurar alertas personalizadas',
           spaceId: AppState.selectedSpaceId
         });
         return;
       }
-      mostrarToast('Alertas activadas temporalmente (persistencia en Fase 4)');
+      AppState.alertaFormAbierto = true;
+      navegarA('#alertas');
     });
   }
 
@@ -2068,8 +2438,10 @@ async function inicializarSupabaseAuth() {
       AppState.perfilDisciplinasIds = new Set();
       AppState.isRecoveryMode = false;
       limpiarEstadoGuardados();
+      limpiarEstadoAlertas();
       actualizarBotonesCuenta();
       sincronizarBotonesGuardado();
+      actualizarBadgesAlertas();
       return;
     }
 
@@ -2081,15 +2453,20 @@ async function inicializarSupabaseAuth() {
       }
       await Promise.all([
         cargarPerfilUsuario(AppState.user),
-        cargarGuardadosUsuario(event === 'SIGNED_IN')
+        cargarGuardadosUsuario(event === 'SIGNED_IN'),
+        obtenerAlertas(event === 'SIGNED_IN')
       ]);
       actualizarBotonesCuenta();
       sincronizarBotonesGuardado();
+      actualizarBadgesAlertas();
       if (AppState.currentScreen === 'perfil') {
         poblarFormularioPerfil();
       }
       if (AppState.currentScreen === 'guardados') {
         renderizarPantallaGuardados();
+      }
+      if (AppState.currentScreen === 'alertas') {
+        renderizarPantallaAlertas();
       }
     }
   });
@@ -2103,7 +2480,8 @@ async function inicializarSupabaseAuth() {
       AppState.user = data.session.user;
       await Promise.all([
         cargarPerfilUsuario(AppState.user),
-        cargarGuardadosUsuario(true)
+        cargarGuardadosUsuario(true),
+        obtenerAlertas(true)
       ]);
     }
   } catch (err) {
@@ -2113,6 +2491,7 @@ async function inicializarSupabaseAuth() {
   AppState.authReady = true;
   actualizarBotonesCuenta();
   sincronizarBotonesGuardado();
+  actualizarBadgesAlertas();
 
   // Si llegamos desde un enlace de confirmación de correo con sesión ya activa
   if (tieneParametrosAuthEnURL() && AppState.user && !AppState.isRecoveryMode) {
@@ -2374,8 +2753,11 @@ async function completarRetornoAutenticacion() {
   }
 
   if (retorno && retorno.hash && !['#login', '#registro', '#recuperar'].includes(retorno.hash)) {
-    if (retorno.actionType === 'seguir' || retorno.actionType === 'alertas') {
-      mostrarToast(`Sesión iniciada. Vuelves a tu destino (persistencia de ${retorno.actionType} en Fase 5).`);
+    if (retorno.actionType === 'alertas') {
+      AppState.alertaFormAbierto = true;
+      mostrarToast('Sesión iniciada. Configura tu alerta personalizada.');
+    } else if (retorno.actionType === 'seguir') {
+      mostrarToast('Sesión iniciada. Has vuelto a tu destino.');
     } else {
       mostrarToast('Sesión iniciada correctamente.');
     }
@@ -2528,7 +2910,7 @@ function renderizarPantallaLogin() {
   if (featuredSection && featuredCard && destacado) {
     featuredSection.style.display = 'flex';
     featuredCard.innerHTML = `
-      <img src="${escaparHTML(destacado.imagen)}" alt="${escaparHTML(destacado.nombre)}" class="auth-featured-card-img">
+      ${renderizarMediaHTML(destacado, true)}
       <div class="auth-featured-card-info">
         <div class="auth-featured-card-name">${escaparHTML(destacado.nombre)}</div>
         <div class="auth-featured-card-meta">${escaparHTML(destacado.ciudad)} · ${escaparHTML(destacado.subtipo || destacado.tipo)}</div>
@@ -2686,6 +3068,8 @@ function poblarFormularioPerfil() {
       notaDisc.style.display = 'none';
     }
   }
+
+  renderizarResumenAlertasEnPerfil();
 }
 
 function alternarEdicionPerfil(mostrar) {
@@ -3150,9 +3534,11 @@ async function manejarCerrarSesion() {
     AppState.perfilDisciplinasIds = new Set();
     AppState.isRecoveryMode = false;
     limpiarEstadoGuardados();
+    limpiarEstadoAlertas();
     limpiarRetornoPendiente();
     actualizarBotonesCuenta();
     sincronizarBotonesGuardado();
+    actualizarBadgesAlertas();
     mostrarToast('Sesión cerrada correctamente');
     navegarA('#inicio');
   } catch (err) {
@@ -3981,11 +4367,9 @@ function renderizarListaGuardados() {
 
     return `
       <article class="guardado-card" data-open-ficha-id="${escaparHTML(espacio.id)}" data-guardado-row-id="${escaparHTML(fila.id)}">
-        ${espacio.imagen ? `
-          <div class="guardado-card-media">
-            <img src="${escaparHTML(espacio.imagen)}" alt="${escaparHTML(espacio.nombre)}" loading="lazy">
-          </div>
-        ` : ''}
+        <div class="guardado-card-media">
+          ${renderizarMediaHTML(espacio, false)}
+        </div>
         <div class="guardado-card-body">
           <div class="guardado-card-top">
             <span class="badge ${esConv ? 'badge-red' : 'badge-subtle'}">${escaparHTML(tipoLabel)}</span>
@@ -4066,4 +4450,845 @@ function configurarEventosGuardados() {
       navegarA(`#guardados?tab=${encodeURIComponent(tabName)}`);
     });
   });
+}
+
+
+// ==============================================================================
+// FASE 5: Frontend de Alertas Personalizadas (preparado para public.alertas)
+// ==============================================================================
+
+const TIPOS_OPORTUNIDAD_ALERTA = [
+  { value: 'galeria', label: 'Galerías' },
+  { value: 'convocatoria', label: 'Convocatorias' },
+  { value: 'espacio-cultural', label: 'Espacios culturales' }
+];
+
+function limpiarEstadoAlertas() {
+  AppState.alertas = [];
+  AppState.alertasCargando = false;
+  AppState.alertasError = '';
+  AppState.alertasCargadas = false;
+  AppState.alertaEditandoId = null;
+  AppState.alertaFormAbierto = false;
+  AppState.alertaBusy = false;
+  AppState.alertaOperandoIds = new Set();
+}
+
+function esErrorTablaAlertasPendiente(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('public.alertas') || msg.includes('could not find the table');
+}
+
+function normalizarTiposAlerta(tipos) {
+  const orden = ['galeria', 'convocatoria', 'espacio-cultural'];
+  const set = new Set(Array.isArray(tipos) ? tipos : []);
+  return orden.filter(t => set.has(t));
+}
+
+function obtenerNombreDisciplinaPorId(disciplinaId) {
+  if (!disciplinaId) return 'Todas las disciplinas';
+  const item = obtenerCatalogoDisciplinas().find(d => d.id === disciplinaId || d.slug === disciplinaId);
+  return item ? item.nombre : 'Disciplina seleccionada';
+}
+
+function obtenerIdDisciplinaDesdeFiltro(filtro) {
+  if (!filtro) return '';
+  const norm = normalizarTexto(filtro);
+  const item = obtenerCatalogoDisciplinas().find(d =>
+    normalizarTexto(d.id) === norm || normalizarTexto(d.slug) === norm || normalizarTexto(d.nombre) === norm
+  );
+  return item ? item.id : '';
+}
+
+function obtenerPrefillDesdeFiltrosActuales() {
+  const tipos = [];
+  if (AppState.selectedOpportunityType === 'galeria') tipos.push('galeria');
+  else if (AppState.selectedOpportunityType === 'espacio-cultural') tipos.push('espacio-cultural');
+  else if (AppState.selectedOpportunityType === 'convocatoria') tipos.push('convocatoria');
+  else tipos.push('galeria', 'convocatoria', 'espacio-cultural');
+
+  return {
+    ciudad: AppState.selectedCity || 'todas',
+    disciplinaId: obtenerIdDisciplinaDesdeFiltro(AppState.selectedDiscipline),
+    tiposOportunidad: tipos
+  };
+}
+
+/**
+ * 1. obtenerAlertas() — Consulta real en public.alertas (sin simulación localStorage)
+ */
+async function obtenerAlertas(forzar = false) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    limpiarEstadoAlertas();
+    return { ok: false, requiereAuth: true, data: [] };
+  }
+  if (AppState.alertasCargando && !forzar) {
+    return { ok: true, data: AppState.alertas };
+  }
+
+  AppState.alertasCargando = true;
+  AppState.alertasError = '';
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('alertas')
+      .select('id, usuario_id, ciudad, disciplina_id, tipos_oportunidad, activa, created_at, updated_at')
+      .eq('usuario_id', AppState.user.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (esErrorTablaAlertasPendiente(error)) {
+        AppState.alertasBackendDisponible = false;
+        AppState.alertasCargadas = false;
+        AppState.alertasError = 'La tabla public.alertas aún no existe en Supabase (migración pendiente de ejecutar por Luciano: datos/migracion_fase5_alertas.sql).';
+        return { ok: false, pendienteMigracion: true, errorMsg: AppState.alertasError };
+      }
+      AppState.alertasError = 'No se pudieron obtener tus alertas desde Supabase. Inténtalo de nuevo.';
+      return { ok: false, errorMsg: AppState.alertasError };
+    }
+
+    AppState.alertasBackendDisponible = true;
+    AppState.alertas = (data || []).map(fila => ({
+      id: fila.id,
+      usuario_id: fila.usuario_id,
+      ciudad: fila.ciudad || 'todas',
+      disciplina_id: fila.disciplina_id || null,
+      tipos_oportunidad: normalizarTiposAlerta(fila.tipos_oportunidad),
+      activa: fila.activa !== false,
+      created_at: fila.created_at || null,
+      updated_at: fila.updated_at || null
+    }));
+    AppState.alertasCargadas = true;
+    return { ok: true, data: AppState.alertas };
+  } catch (err) {
+    AppState.alertasError = 'Error de conexión al consultar tus alertas.';
+    return { ok: false, errorMsg: AppState.alertasError };
+  } finally {
+    AppState.alertasCargando = false;
+    actualizarBadgesAlertas();
+    renderizarResumenAlertasEnPerfil();
+  }
+}
+
+/**
+ * 2. crearAlerta() — Inserta nueva regla de alerta en public.alertas
+ */
+async function crearAlerta({ ciudad, disciplinaId = null, tiposOportunidad = [], activa = true }) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true, errorMsg: 'Debes iniciar sesión para crear alertas.' };
+  }
+  if (!AppState.alertasBackendDisponible) {
+    return {
+      ok: false,
+      pendienteMigracion: true,
+      errorMsg: 'No se puede guardar la alerta todavía: falta ejecutar datos/migracion_fase5_alertas.sql en Supabase.'
+    };
+  }
+
+  const tipos = normalizarTiposAlerta(tiposOportunidad);
+  const payload = {
+    usuario_id: AppState.user.id,
+    ciudad: String(ciudad || 'todas').trim() || 'todas',
+    disciplina_id: disciplinaId || null,
+    tipos_oportunidad: tipos,
+    activa: Boolean(activa)
+  };
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('alertas')
+      .insert(payload)
+      .select('id, usuario_id, ciudad, disciplina_id, tipos_oportunidad, activa, created_at, updated_at')
+      .single();
+
+    if (error) {
+      if (esErrorTablaAlertasPendiente(error)) {
+        AppState.alertasBackendDisponible = false;
+        return {
+          ok: false,
+          pendienteMigracion: true,
+          errorMsg: 'No se puede guardar la alerta todavía: public.alertas está pendiente de migración en Supabase.'
+        };
+      }
+      if (error.code === '23505') {
+        return { ok: false, errorMsg: 'Ya tienes una alerta idéntica configurada con esos mismos filtros.' };
+      }
+      return { ok: false, errorMsg: 'No se pudo guardar la alerta en Supabase. Revisa los permisos RLS.' };
+    }
+
+    AppState.alertas.unshift(data);
+    actualizarBadgesAlertas();
+    renderizarResumenAlertasEnPerfil();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al crear la alerta.' };
+  }
+}
+
+/**
+ * 3. actualizarAlerta() — Edita filtros de una alerta existente en public.alertas
+ */
+async function actualizarAlerta(alertaId, { ciudad, disciplinaId = null, tiposOportunidad = [] }) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true, errorMsg: 'Debes iniciar sesión para editar alertas.' };
+  }
+  if (!AppState.alertasBackendDisponible) {
+    return {
+      ok: false,
+      pendienteMigracion: true,
+      errorMsg: 'No se puede actualizar la alerta: falta ejecutar datos/migracion_fase5_alertas.sql en Supabase.'
+    };
+  }
+
+  const tipos = normalizarTiposAlerta(tiposOportunidad);
+  const payload = {
+    ciudad: String(ciudad || 'todas').trim() || 'todas',
+    disciplina_id: disciplinaId || null,
+    tipos_oportunidad: tipos
+  };
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('alertas')
+      .update(payload)
+      .eq('id', alertaId)
+      .eq('usuario_id', AppState.user.id)
+      .select('id, usuario_id, ciudad, disciplina_id, tipos_oportunidad, activa, created_at, updated_at')
+      .single();
+
+    if (error) {
+      if (esErrorTablaAlertasPendiente(error)) {
+        AppState.alertasBackendDisponible = false;
+        return { ok: false, pendienteMigracion: true, errorMsg: 'public.alertas está pendiente de migración en Supabase.' };
+      }
+      if (error.code === '23505') {
+        return { ok: false, errorMsg: 'Ya existe otra alerta configurada con esa misma combinación.' };
+      }
+      return { ok: false, errorMsg: 'No se pudo actualizar la alerta en Supabase.' };
+    }
+
+    AppState.alertas = AppState.alertas.map(a => (a.id === alertaId ? data : a));
+    actualizarBadgesAlertas();
+    renderizarResumenAlertasEnPerfil();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al actualizar la alerta.' };
+  }
+}
+
+/**
+ * 4. eliminarAlerta() — Elimina una alerta del usuario autenticado en public.alertas
+ */
+async function eliminarAlerta(alertaId) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true, errorMsg: 'Debes iniciar sesión para eliminar alertas.' };
+  }
+  if (!AppState.alertasBackendDisponible) {
+    return { ok: false, pendienteMigracion: true, errorMsg: 'public.alertas está pendiente de migración en Supabase.' };
+  }
+
+  try {
+    const { error } = await AppState.supabaseClient
+      .from('alertas')
+      .delete()
+      .eq('id', alertaId)
+      .eq('usuario_id', AppState.user.id);
+
+    if (error) {
+      if (esErrorTablaAlertasPendiente(error)) {
+        AppState.alertasBackendDisponible = false;
+      }
+      return { ok: false, errorMsg: 'No se pudo eliminar la alerta en Supabase.' };
+    }
+
+    AppState.alertas = AppState.alertas.filter(a => a.id !== alertaId);
+    actualizarBadgesAlertas();
+    renderizarResumenAlertasEnPerfil();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al eliminar la alerta.' };
+  }
+}
+
+/**
+ * 5. cambiarEstadoAlerta() — Activa o desactiva una alerta existente en public.alertas
+ */
+async function cambiarEstadoAlerta(alertaId, activa) {
+  if (!AppState.supabaseClient || !AppState.user) {
+    return { ok: false, requiereAuth: true, errorMsg: 'Debes iniciar sesión para cambiar el estado.' };
+  }
+  if (!AppState.alertasBackendDisponible) {
+    return { ok: false, pendienteMigracion: true, errorMsg: 'public.alertas está pendiente de migración en Supabase.' };
+  }
+
+  try {
+    const { data, error } = await AppState.supabaseClient
+      .from('alertas')
+      .update({ activa: Boolean(activa) })
+      .eq('id', alertaId)
+      .eq('usuario_id', AppState.user.id)
+      .select('id, usuario_id, ciudad, disciplina_id, tipos_oportunidad, activa, created_at, updated_at')
+      .single();
+
+    if (error) {
+      if (esErrorTablaAlertasPendiente(error)) {
+        AppState.alertasBackendDisponible = false;
+      }
+      return { ok: false, errorMsg: 'No se pudo cambiar el estado de la alerta en Supabase.' };
+    }
+
+    AppState.alertas = AppState.alertas.map(a => (a.id === alertaId ? data : a));
+    actualizarBadgesAlertas();
+    renderizarResumenAlertasEnPerfil();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, errorMsg: 'Error de conexión al cambiar el estado de la alerta.' };
+  }
+}
+
+/**
+ * Poblado dinámico de selects del formulario solo con datos reales del catálogo
+ */
+function poblarOpcionesFormularioAlerta() {
+  const selectCiudad = document.getElementById('alerta-ciudad');
+  const selectDisciplina = document.getElementById('alerta-disciplina');
+
+  if (selectCiudad) {
+    const ciudades = obtenerCiudadesDisponibles();
+    selectCiudad.innerHTML = [
+      `<option value="todas">Todas las ciudades</option>`,
+      ...ciudades.map(c => `<option value="${escaparHTML(c)}">${escaparHTML(c)}</option>`)
+    ].join('');
+  }
+
+  if (selectDisciplina) {
+    const disciplinas = obtenerCatalogoDisciplinas();
+    selectDisciplina.innerHTML = [
+      `<option value="">Todas las disciplinas</option>`,
+      ...disciplinas.map(d => `<option value="${escaparHTML(d.id)}">${escaparHTML(d.nombre)}</option>`)
+    ].join('');
+  }
+}
+
+function abrirFormularioAlerta(alertaExistente = null, prefill = null) {
+  const wrapper = document.getElementById('alertas-form-card');
+  const title = document.getElementById('alerta-form-title');
+  const submitBtn = document.getElementById('alerta-form-submit-btn');
+  const selectCiudad = document.getElementById('alerta-ciudad');
+  const selectDisciplina = document.getElementById('alerta-disciplina');
+
+  poblarOpcionesFormularioAlerta();
+  limpiarErroresFormulario([
+    ['alerta-ciudad', 'alerta-ciudad-error'],
+    ['alerta-disciplina', 'alerta-disciplina-error'],
+    ['alerta-tipos-list', 'alerta-tipos-error']
+  ]);
+  mostrarFeedbackAuth('alertas-feedback', null, '');
+
+  AppState.alertaFormAbierto = true;
+  AppState.alertaEditandoId = alertaExistente ? alertaExistente.id : null;
+
+  if (title) title.textContent = alertaExistente ? 'Editar alerta' : 'Nueva alerta';
+  if (submitBtn) {
+    const label = submitBtn.querySelector('.btn-label');
+    if (label) label.textContent = alertaExistente ? 'Guardar cambios' : 'Guardar alerta';
+  }
+
+  const datos = alertaExistente || prefill || {
+    ciudad: AppState.selectedCity || 'todas',
+    disciplinaId: '',
+    tiposOportunidad: ['galeria', 'convocatoria', 'espacio-cultural']
+  };
+
+  if (selectCiudad) {
+    const ciudadObj = datos.ciudad || 'todas';
+    const opciones = [...selectCiudad.options].map(o => o.value);
+    selectCiudad.value = opciones.includes(ciudadObj) ? ciudadObj : 'todas';
+  }
+
+  if (selectDisciplina) {
+    const discVal = alertaExistente ? (alertaExistente.disciplina_id || '') : (datos.disciplinaId || '');
+    const opcionesD = [...selectDisciplina.options].map(o => o.value);
+    selectDisciplina.value = opcionesD.includes(discVal) ? discVal : '';
+  }
+
+  const tiposActivos = new Set(
+    alertaExistente
+      ? normalizarTiposAlerta(alertaExistente.tipos_oportunidad)
+      : normalizarTiposAlerta(datos.tiposOportunidad || ['galeria', 'convocatoria', 'espacio-cultural'])
+  );
+  document.querySelectorAll('input[name="alerta-tipo"]').forEach(cb => {
+    cb.checked = tiposActivos.has(cb.value);
+  });
+
+  if (wrapper) wrapper.style.display = 'block';
+}
+
+function cerrarFormularioAlerta() {
+  const wrapper = document.getElementById('alertas-form-card');
+  AppState.alertaFormAbierto = false;
+  AppState.alertaEditandoId = null;
+  AppState.alertaPrefill = null;
+  if (wrapper) wrapper.style.display = 'none';
+}
+
+async function manejarGuardarAlerta(e) {
+  e.preventDefault();
+  if (AppState.alertaBusy) return;
+
+  mostrarFeedbackAuth('alertas-feedback', null, '');
+  limpiarErroresFormulario([
+    ['alerta-ciudad', 'alerta-ciudad-error'],
+    ['alerta-disciplina', 'alerta-disciplina-error'],
+    ['alerta-tipos-list', 'alerta-tipos-error']
+  ]);
+
+  const ciudad = (document.getElementById('alerta-ciudad')?.value || '').trim();
+  const disciplinaId = (document.getElementById('alerta-disciplina')?.value || '').trim() || null;
+  const tiposSeleccionados = [...document.querySelectorAll('input[name="alerta-tipo"]:checked')]
+    .map(cb => cb.value);
+
+  // Estado: FORMULARIO INCOMPLETO
+  let valido = true;
+  if (!ciudad) {
+    establecerErrorCampo('alerta-ciudad', 'alerta-ciudad-error', 'Selecciona una ciudad o «Todas las ciudades».');
+    valido = false;
+  }
+  if (tiposSeleccionados.length === 0) {
+    establecerErrorCampo('alerta-tipos-list', 'alerta-tipos-error', 'Selecciona al menos un tipo de oportunidad (galerías, convocatorias o espacios culturales).');
+    valido = false;
+  }
+  if (!valido) {
+    mostrarFeedbackAuth('alertas-feedback', 'error', 'Completa los campos requeridos antes de guardar la alerta.');
+    return;
+  }
+
+  const editId = AppState.alertaEditandoId;
+  const textoBtnNormal = editId ? 'Guardar cambios' : 'Guardar alerta';
+  AppState.alertaBusy = true;
+  establecerCargaBoton('alerta-form-submit-btn', true, 'Guardando...', textoBtnNormal);
+
+  try {
+    const res = editId
+      ? await actualizarAlerta(editId, { ciudad, disciplinaId, tiposOportunidad: tiposSeleccionados })
+      : await crearAlerta({ ciudad, disciplinaId, tiposOportunidad: tiposSeleccionados, activa: true });
+
+    if (!res.ok) {
+      mostrarFeedbackAuth('alertas-feedback', res.pendienteMigracion ? 'info' : 'error', res.errorMsg || 'No se pudo completar la operación.');
+      if (res.pendienteMigracion) {
+        mostrarAvisoBackendAlertas(true);
+      }
+      return;
+    }
+
+    cerrarFormularioAlerta();
+    mostrarFeedbackAuth(
+      'alertas-feedback',
+      'success',
+      editId ? 'Alerta actualizada correctamente.' : 'Alerta configurada correctamente.'
+    );
+    mostrarToast(editId ? 'Alerta actualizada' : 'Alerta configurada');
+    renderizarListaAlertas();
+  } finally {
+    AppState.alertaBusy = false;
+    establecerCargaBoton('alerta-form-submit-btn', false, 'Guardando...', textoBtnNormal);
+  }
+}
+
+function mostrarAvisoBackendAlertas(visible) {
+  const notice = document.getElementById('alertas-backend-notice');
+  if (!notice) return;
+  if (visible) {
+    notice.textContent = 'Dependencia SQL pendiente (Luciano): falta ejecutar datos/migracion_fase5_alertas.sql en Supabase para activar el guardado real en public.alertas.';
+    notice.style.display = 'block';
+  } else {
+    notice.style.display = 'none';
+    notice.textContent = '';
+  }
+}
+
+async function renderizarPantallaAlertas() {
+  const contenedor = document.getElementById('alertas-contenido');
+  const metaBar = document.getElementById('alertas-meta-bar');
+  const btnNueva = document.getElementById('alertas-btn-nueva');
+  if (!contenedor) return;
+
+  mostrarFeedbackAuth('alertas-feedback', null, '');
+  mostrarAvisoBackendAlertas(false);
+
+  // Estado: SIN SESIÓN
+  if (!AppState.user) {
+    if (btnNueva) btnNueva.style.display = 'none';
+    if (metaBar) metaBar.style.display = 'none';
+    cerrarFormularioAlerta();
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+        </div>
+        <h2>Inicia sesión para gestionar tus alertas</h2>
+        <p>Configura avisos personalizados por ciudad, disciplina y tipo de oportunidad vinculados a tu cuenta.</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="alertas-btn-login" class="btn btn-primary btn-block auth-btn-pill">Iniciar sesión</button>
+          <button type="button" id="alertas-btn-registro" class="btn btn-secondary btn-block auth-btn-pill">Crear cuenta gratis</button>
+        </div>
+      </div>
+    `;
+    const btnL = document.getElementById('alertas-btn-login');
+    const btnR = document.getElementById('alertas-btn-registro');
+    if (btnL) {
+      btnL.addEventListener('click', () => {
+        guardarRetornoPendiente({ hash: '#alertas', actionType: 'alertas', actionLabel: 'gestionar tus alertas personalizadas' });
+        navegarA('#login');
+      });
+    }
+    if (btnR) {
+      btnR.addEventListener('click', () => {
+        guardarRetornoPendiente({ hash: '#alertas', actionType: 'alertas', actionLabel: 'gestionar tus alertas personalizadas' });
+        navegarA('#registro');
+      });
+    }
+    return;
+  }
+
+  if (btnNueva) btnNueva.style.display = 'inline-flex';
+
+  // Si llegamos con prefill desde Resultados o Ficha, abrir el formulario preparado
+  if (AppState.alertaFormAbierto || AppState.alertaPrefill) {
+    abrirFormularioAlerta(null, AppState.alertaPrefill);
+    AppState.alertaPrefill = null;
+  }
+
+  // Estado: CARGANDO
+  if (metaBar) metaBar.style.display = 'none';
+  contenedor.innerHTML = `
+    <div class="guardados-state-card">
+      <div class="guardados-spinner" aria-hidden="true"></div>
+      <p>Cargando tus alertas personalizadas...</p>
+    </div>
+  `;
+
+  await obtenerAlertas(true);
+  renderizarListaAlertas();
+}
+
+function renderizarListaAlertas() {
+  const contenedor = document.getElementById('alertas-contenido');
+  const metaBar = document.getElementById('alertas-meta-bar');
+  const contador = document.getElementById('alertas-contador-texto');
+  const origenBadge = document.getElementById('alertas-origen-badge');
+  if (!contenedor || !AppState.user) return;
+
+  mostrarAvisoBackendAlertas(!AppState.alertasBackendDisponible);
+
+  // Estado: ERROR
+  if (AppState.alertasError) {
+    if (metaBar) metaBar.style.display = 'none';
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--badge-red)" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </div>
+        <h2>${AppState.alertasBackendDisponible ? 'Error al cargar alertas' : 'Backend de alertas pendiente'}</h2>
+        <p>${escaparHTML(AppState.alertasError)}</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="alertas-btn-reintentar" class="btn btn-primary btn-block auth-btn-pill">Reintentar</button>
+        </div>
+      </div>
+    `;
+    const btnRetry = document.getElementById('alertas-btn-reintentar');
+    if (btnRetry) btnRetry.addEventListener('click', () => renderizarPantallaAlertas());
+    return;
+  }
+
+  // Estado: SIN ALERTAS
+  if (!AppState.alertas || AppState.alertas.length === 0) {
+    if (metaBar) metaBar.style.display = 'none';
+    contenedor.innerHTML = `
+      <div class="guardados-state-card">
+        <div class="guardados-state-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+        </div>
+        <h2>Todavía no tienes alertas configuradas.</h2>
+        <p>Crea una alerta combinando ciudad, disciplina y tipo de oportunidad para recibir novedades relevantes.</p>
+        <div class="guardados-state-actions">
+          <button type="button" id="alertas-btn-crear-vacia" class="btn btn-primary btn-block auth-btn-pill">Crear mi primera alerta</button>
+        </div>
+      </div>
+    `;
+    const btnVacia = document.getElementById('alertas-btn-crear-vacia');
+    if (btnVacia) {
+      btnVacia.addEventListener('click', () => {
+        abrirFormularioAlerta(null, obtenerPrefillDesdeFiltrosActuales());
+        document.getElementById('alertas-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+    return;
+  }
+
+  // Estado: CON ALERTAS (configuradas / desactivadas)
+  const activasCount = AppState.alertas.filter(a => a.activa).length;
+  if (metaBar && contador) {
+    const total = AppState.alertas.length;
+    contador.innerHTML = `<strong>${total} ${total === 1 ? 'alerta' : 'alertas'}</strong> · ${activasCount} ${activasCount === 1 ? 'activa' : 'activas'}`;
+    if (origenBadge) origenBadge.textContent = '● Supabase';
+    metaBar.style.display = 'flex';
+  }
+
+  const etiquetaTipo = (val) => {
+    const item = TIPOS_OPORTUNIDAD_ALERTA.find(t => t.value === val);
+    return item ? item.label : val;
+  };
+
+  contenedor.innerHTML = AppState.alertas.map(alerta => {
+    const activa = Boolean(alerta.activa);
+    const ciudadTexto = (!alerta.ciudad || normalizarTexto(alerta.ciudad) === 'todas')
+      ? 'Todas las ciudades'
+      : alerta.ciudad;
+    const discTexto = obtenerNombreDisciplinaPorId(alerta.disciplina_id);
+    const tipos = normalizarTiposAlerta(alerta.tipos_oportunidad);
+
+    return `
+      <article class="alerta-card ${activa ? '' : 'is-inactive'}" data-alerta-id="${escaparHTML(alerta.id)}">
+        <div class="alerta-card-header">
+          <div class="alerta-card-title-row">
+            <span class="alerta-card-bell" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </span>
+            <div>
+              <div class="alerta-card-city">${escaparHTML(ciudadTexto)}</div>
+              <div class="alerta-card-disc">${escaparHTML(discTexto)}</div>
+            </div>
+          </div>
+          <button type="button" class="alerta-toggle-pill ${activa ? '' : 'is-paused'}" data-alerta-toggle="${escaparHTML(alerta.id)}" aria-pressed="${activa}">
+            ${activa ? 'Desactivar' : 'Activar'}
+          </button>
+        </div>
+
+        <div class="alerta-tags-row">
+          ${tipos.map(t => `<span class="badge badge-subtle">${escaparHTML(etiquetaTipo(t))}</span>`).join('')}
+        </div>
+
+        <div class="alerta-card-footer">
+          <span class="badge ${activa ? 'badge-green' : 'badge-subtle'}">
+            ${activa ? 'Alerta configurada' : 'Alerta desactivada'}
+          </span>
+          <div class="alerta-card-actions">
+            <button type="button" class="alerta-action-btn" data-alerta-edit="${escaparHTML(alerta.id)}">Editar</button>
+            <button type="button" class="alerta-action-btn alerta-action-btn-danger" data-alerta-delete="${escaparHTML(alerta.id)}">Eliminar</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  contenedor.querySelectorAll('[data-alerta-toggle]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-alerta-toggle');
+      const alerta = AppState.alertas.find(a => a.id === id);
+      if (!alerta || AppState.alertaOperandoIds.has(id)) return;
+
+      AppState.alertaOperandoIds.add(id);
+      btn.disabled = true;
+      btn.classList.add('is-saving');
+      try {
+        const res = await cambiarEstadoAlerta(id, !alerta.activa);
+        if (!res.ok) {
+          mostrarFeedbackAuth('alertas-feedback', 'error', res.errorMsg || 'No se pudo cambiar el estado.');
+          return;
+        }
+        mostrarToast(!alerta.activa ? 'Alerta activada' : 'Alerta desactivada');
+        renderizarListaAlertas();
+      } finally {
+        AppState.alertaOperandoIds.delete(id);
+      }
+    });
+  });
+
+  contenedor.querySelectorAll('[data-alerta-edit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-alerta-edit');
+      const alerta = AppState.alertas.find(a => a.id === id);
+      if (!alerta) return;
+      abrirFormularioAlerta(alerta);
+      document.getElementById('alertas-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  contenedor.querySelectorAll('[data-alerta-delete]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-alerta-delete');
+      if (!id || AppState.alertaOperandoIds.has(id)) return;
+
+      AppState.alertaOperandoIds.add(id);
+      btn.disabled = true;
+      btn.classList.add('is-saving');
+      try {
+        const res = await eliminarAlerta(id);
+        if (!res.ok) {
+          mostrarFeedbackAuth('alertas-feedback', 'error', res.errorMsg || 'No se pudo eliminar la alerta.');
+          return;
+        }
+        if (AppState.alertaEditandoId === id) {
+          cerrarFormularioAlerta();
+        }
+        mostrarToast('Alerta eliminada');
+        renderizarListaAlertas();
+      } finally {
+        AppState.alertaOperandoIds.delete(id);
+      }
+    });
+  });
+}
+
+/**
+ * Sincroniza el resumen de Alertas activas dentro de Mi cuenta (Figma 225:96)
+ */
+function renderizarResumenAlertasEnPerfil() {
+  const countEl = document.getElementById('perfil-alertas-count');
+  const listaEl = document.getElementById('perfil-alertas-lista');
+  if (!listaEl) return;
+
+  const activas = (AppState.alertas || []).filter(a => a.activa);
+  if (countEl) countEl.textContent = String(activas.length);
+
+  if (!AppState.alertasBackendDisponible) {
+    listaEl.innerHTML = `
+      <button type="button" class="account-collection-link" data-open-alertas-perfil>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+        <div class="account-collection-meta">
+          <div class="account-list-title">Configurar alertas personalizadas</div>
+          <div class="account-list-sub">Pendiente de migración SQL (public.alertas)</div>
+        </div>
+        <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+    `;
+  } else if (activas.length === 0) {
+    listaEl.innerHTML = `
+      <button type="button" class="account-collection-link" data-open-alertas-perfil>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+        <div class="account-collection-meta">
+          <div class="account-list-title">Sin alertas activas</div>
+          <div class="account-list-sub">Pulsa para crear una alerta personalizada</div>
+        </div>
+        <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+    `;
+  } else {
+    listaEl.innerHTML = `
+      ${activas.slice(0, 3).map(alerta => {
+        const ciudadTxt = (!alerta.ciudad || normalizarTexto(alerta.ciudad) === 'todas') ? 'Todas las ciudades' : alerta.ciudad;
+        const discTxt = obtenerNombreDisciplinaPorId(alerta.disciplina_id);
+        return `
+          <div class="account-alert-preview-row">
+            <div class="account-alert-preview-left">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+              <div>
+                <div class="account-list-title">${escaparHTML(ciudadTxt)}</div>
+                <div class="account-list-sub">${escaparHTML(discTxt)}</div>
+              </div>
+            </div>
+            <button type="button" class="alerta-toggle-pill" data-perfil-alerta-desactivar="${escaparHTML(alerta.id)}">
+              Desactivar
+            </button>
+          </div>
+        `;
+      }).join('')}
+      <button type="button" class="account-collection-link" data-open-alertas-perfil>
+        <div class="account-collection-meta">
+          <div class="account-list-title">Ver y gestionar todas las alertas</div>
+        </div>
+        <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+    `;
+
+    listaEl.querySelectorAll('[data-perfil-alerta-desactivar]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-perfil-alerta-desactivar');
+        btn.disabled = true;
+        const res = await cambiarEstadoAlerta(id, false);
+        if (!res.ok) {
+          mostrarToast(res.errorMsg || 'No se pudo desactivar la alerta.');
+          btn.disabled = false;
+        } else {
+          mostrarToast('Alerta desactivada');
+        }
+      });
+    });
+  }
+
+  listaEl.querySelectorAll('[data-open-alertas-perfil]').forEach(btn => {
+    btn.addEventListener('click', () => navegarA('#alertas'));
+  });
+}
+
+function actualizarBadgesAlertas() {
+  const activas = AppState.user ? (AppState.alertas || []).filter(a => a.activa).length : 0;
+  document.querySelectorAll('[data-alertas-badge]').forEach(el => {
+    if (activas > 0) {
+      el.textContent = activas > 99 ? '99+' : String(activas);
+      el.style.display = 'inline-block';
+    } else {
+      el.textContent = '';
+      el.style.display = 'none';
+    }
+  });
+}
+
+function configurarEventosAlertas() {
+  document.querySelectorAll('[data-alertas-trigger]').forEach(btn => {
+    btn.addEventListener('click', () => navegarA('#alertas'));
+  });
+
+  const backBtn = document.getElementById('alertas-back-btn');
+  if (backBtn) {
+    backBtn.addEventListener('click', () => navegarA('#inicio'));
+  }
+
+  const btnNueva = document.getElementById('alertas-btn-nueva');
+  if (btnNueva) {
+    btnNueva.addEventListener('click', () => {
+      abrirFormularioAlerta(null, obtenerPrefillDesdeFiltrosActuales());
+      document.getElementById('alertas-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  const closeBtn = document.getElementById('alerta-form-close-btn');
+  if (closeBtn) closeBtn.addEventListener('click', cerrarFormularioAlerta);
+
+  const cancelBtn = document.getElementById('alerta-form-cancel-btn');
+  if (cancelBtn) cancelBtn.addEventListener('click', cerrarFormularioAlerta);
+
+  const form = document.getElementById('alerta-form');
+  if (form) form.addEventListener('submit', manejarGuardarAlerta);
 }

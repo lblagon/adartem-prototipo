@@ -53,6 +53,13 @@
           adArtem<span class="logo-dot">.</span>
         </a>
         <div class="header-actions-group">
+          <button type="button" class="nav-icon-circle-btn" data-alertas-trigger aria-label="Ver alertas" title="Alertas">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span class="header-saved-dot" data-alertas-badge style="display: none;"></span>
+          </button>
           <button type="button" class="nav-icon-circle-btn" data-guardados-trigger aria-label="Ver guardados" title="Guardados">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
@@ -73,71 +80,135 @@
 
       <!-- Propuesta de Valor y Bienvenida -->
       <section class="inicio-hero">
-        <h1>Encuentra dónde vender tu arte cerca de ti</h1>
-        <p>Descubre galerías, espacios culturales y convocatorias adaptadas a tu disciplina.</p>
+        <h1 id="inicio-hero-title">Encuentra dónde vender y exponer tu arte cerca de ti</h1>
+        <p id="inicio-hero-subtitle">Descubre galerías, convocatorias y espacios culturales en toda España sin necesidad de registrarte.</p>
       </section>
 
-      <!-- Buscador Principal -->
+      <!-- Buscador Principal Unificado (Ubicación libre + Disciplina/Texto + Tipo) -->
       <section class="search-container">
-        <form id="inicio-search-form" action="#">
-          <div class="search-input-wrapper">
-            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input 
-              type="text" 
-              id="inicio-search-input" 
-              class="search-input" 
-              placeholder="Buscar galería, disciplina o ciudad..." 
-              autocomplete="off"
-            >
-            <button type="button" id="inicio-search-clear" class="search-clear-btn" aria-label="Limpiar búsqueda">×</button>
+        <form id="inicio-search-form" class="inicio-search-card" action="#">
+          <div class="inicio-search-fields">
+            <div class="search-input-wrapper">
+              <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <input
+                type="text"
+                id="inicio-city-input"
+                class="search-input"
+                list="adartem-ciudades-datalist"
+                placeholder="Ciudad en España (ej. Castellón, Madrid...)"
+                autocomplete="off"
+                aria-label="Ciudad o ubicación"
+              >
+              <button type="button" id="inicio-city-clear" class="search-clear-btn" aria-label="Explorar todas las ciudades">×</button>
+            </div>
+
+            <div class="search-input-wrapper">
+              <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input 
+                type="text" 
+                id="inicio-search-input" 
+                class="search-input" 
+                placeholder="Galería, disciplina o palabra clave..." 
+                autocomplete="off"
+                aria-label="Buscar por galería, disciplina o texto"
+              >
+              <button type="button" id="inicio-search-clear" class="search-clear-btn" aria-label="Limpiar búsqueda">×</button>
+            </div>
+          </div>
+
+          <div class="inicio-search-actions">
+            <select id="inicio-tipo-select" class="filter-select" aria-label="Tipo de oportunidad">
+              <option value="todos">Todos los tipos</option>
+              <option value="galeria">Galerías</option>
+              <option value="convocatoria">Convocatorias</option>
+              <option value="espacio-cultural">Espacios culturales</option>
+            </select>
+            <button type="submit" id="inicio-search-submit" class="btn btn-primary btn-sm inicio-search-btn">
+              Explorar
+            </button>
           </div>
         </form>
-      </section>
 
-      <!-- Chips de Ciudad y Acceso Rápido por Disciplina (Supabase) -->
-      <nav id="inicio-city-chips" class="chips-scroll-row" aria-label="Filtrar por ciudad">
-        <button class="chip active" data-city="Madrid">Madrid</button>
-        <button class="chip" data-city="Valencia">Valencia</button>
-        <button class="chip" data-city="todas">Todas las ciudades</button>
-      </nav>
-      <nav id="inicio-discipline-chips" class="chips-scroll-row chips-scroll-secondary" aria-label="Filtrar por disciplina">
-        <!-- Renderizado dinámicamente desde public.disciplinas en Supabase -->
-      </nav>
-
-      <!-- Actividad Reciente -->
-      <section class="activity-section">
-        <div class="section-title-row">
-          <h2 class="section-title">Actividad reciente</h2>
-          <span id="inicio-ubicacion-subtitulo" class="section-subtitle">Madrid y alrededores</span>
-        </div>
-        <div class="activity-cards-grid">
-          <div class="activity-stat-card">
-            <div id="inicio-stat-galerias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
-            <div class="activity-stat-label">galerías</div>
-          </div>
-          <div class="activity-stat-card">
-            <div id="inicio-stat-espacios" class="activity-stat-number">—</div>
-            <div class="activity-stat-label">espacios activos</div>
-          </div>
-          <div class="activity-stat-card">
-            <div id="inicio-stat-convocatorias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
-            <div class="activity-stat-label">convocatorias abiertas</div>
-          </div>
+        <div class="inicio-suggestions-row">
+          <span class="inicio-suggestions-label">Con espacios ahora:</span>
+          <nav id="inicio-city-chips" class="chips-scroll-row filter-chips-inline" aria-label="Ciudades con oportunidades">
+            <button type="button" class="chip active" data-city="Madrid">Madrid</button>
+            <button type="button" class="chip" data-city="Valencia">Valencia</button>
+            <button type="button" class="chip" data-city="todas">Todas</button>
+          </nav>
         </div>
       </section>
 
-      <!-- Oportunidades Cerca de Ti -->
-      <section class="opportunities-section">
-        <div class="section-title-row">
-          <h2 id="inicio-oportunidades-titulo" class="section-title">Oportunidades cerca de ti</h2>
-          <a id="inicio-ver-todos-link" href="#resultados?city=Madrid&tab=todos" class="section-subtitle" style="font-weight: 600; color: #000000; text-decoration: none;">Ver todos →</a>
+      <!-- VISTA INVITADO (Simplificada: qué puedes encontrar + acceso claro sin ruido) -->
+      <section id="inicio-guest-view" class="inicio-guest-view">
+        <div class="inicio-section-block">
+          <div class="section-title-row">
+            <h2 class="section-title">Qué puedes descubrir</h2>
+            <a id="inicio-guest-explore-all" href="#resultados?city=todas&tab=todos" class="inicio-inline-link">Ver todo →</a>
+          </div>
+          <div id="inicio-opportunity-types" class="opportunity-types-grid">
+            <!-- Tarjetas de tipos de oportunidad con datos reales de Supabase -->
+          </div>
         </div>
-        <div id="inicio-oportunidades-lista" class="spaces-cards-list">
-          <!-- Tarjetas renderizadas dinámicamente con JavaScript -->
+
+        <div class="inicio-guest-cta-card">
+          <div class="inicio-guest-cta-copy">
+            <h2>Guarda espacios y activa alertas</h2>
+            <p>Explorar el catálogo es libre. Crea una cuenta gratuita para guardar tus galerías favoritas, recibir avisos por ciudad y configurar tu perfil artístico.</p>
+          </div>
+          <div class="inicio-guest-cta-actions">
+            <a href="#registro" class="btn btn-primary btn-sm">Crear cuenta gratis</a>
+            <a href="#login" class="btn btn-secondary btn-sm">Iniciar sesión</a>
+          </div>
         </div>
+      </section>
+
+      <!-- VISTA AUTENTICADA (Diferenciada con preferencias reales, actividad y destacados) -->
+      <section id="inicio-auth-view" class="inicio-auth-view" style="display: none;">
+        <div id="inicio-prefs-banner" class="inicio-prefs-banner"></div>
+
+        <nav id="inicio-discipline-chips" class="chips-scroll-row chips-scroll-secondary" aria-label="Filtrar por disciplina">
+          <!-- Renderizado dinámicamente desde public.disciplinas en Supabase -->
+        </nav>
+
+        <!-- Actividad Reciente -->
+        <section class="activity-section">
+          <div class="section-title-row">
+            <h2 class="section-title">Actividad reciente</h2>
+            <span id="inicio-ubicacion-subtitulo" class="section-subtitle">Madrid y alrededores</span>
+          </div>
+          <div class="activity-cards-grid">
+            <div class="activity-stat-card">
+              <div id="inicio-stat-galerias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
+              <div class="activity-stat-label">galerías</div>
+            </div>
+            <div class="activity-stat-card">
+              <div id="inicio-stat-espacios" class="activity-stat-number">—</div>
+              <div class="activity-stat-label">espacios activos</div>
+            </div>
+            <div class="activity-stat-card">
+              <div id="inicio-stat-convocatorias" class="activity-stat-number" style="color: var(--badge-green);">—</div>
+              <div class="activity-stat-label">convocatorias abiertas</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Oportunidades Cerca de Ti -->
+        <section class="opportunities-section">
+          <div class="section-title-row">
+            <h2 id="inicio-oportunidades-titulo" class="section-title">Oportunidades cerca de ti</h2>
+            <a id="inicio-ver-todos-link" href="#resultados?city=Madrid&tab=todos" class="section-subtitle" style="font-weight: 600; color: #000000; text-decoration: none;">Ver todos →</a>
+          </div>
+          <div id="inicio-oportunidades-lista" class="spaces-cards-list">
+            <!-- Tarjetas renderizadas dinámicamente con JavaScript -->
+          </div>
+        </section>
       </section>
 
     </main>
@@ -174,6 +245,13 @@
           </form>
         </div>
         <div class="header-actions-group">
+          <button type="button" class="nav-icon-circle-btn" data-alertas-trigger aria-label="Ver alertas" title="Alertas">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span class="header-saved-dot" data-alertas-badge style="display: none;"></span>
+          </button>
           <button type="button" class="nav-icon-circle-btn" data-guardados-trigger aria-label="Ver guardados" title="Guardados">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
@@ -199,12 +277,27 @@
         <button class="filter-tab" data-tab="convocatorias">Convocatorias</button>
       </nav>
 
-      <!-- Panel Compacto de Filtros Combinables (Ciudad, Disciplina y Tipo) -->
+      <!-- Panel Compacto de Filtros Combinables (Ubicación libre, Disciplina y Tipo) -->
       <section class="filters-panel" aria-label="Filtros avanzados">
-        <div class="filter-row">
-          <span class="filter-row-label">Ciudad</span>
-          <div id="resultados-city-chips" class="chips-scroll-row filter-chips-inline">
-            <!-- Renderizado dinámicamente desde Supabase -->
+        <div class="filter-row filter-row-city">
+          <label for="resultados-city-input" class="filter-row-label">Ciudad</label>
+          <div class="filter-city-controls">
+            <form id="resultados-city-form" class="filter-city-input-wrap" action="#">
+              <input
+                type="text"
+                id="resultados-city-input"
+                class="filter-city-input"
+                list="adartem-ciudades-datalist"
+                placeholder="Cualquier ciudad de España..."
+                autocomplete="off"
+                aria-label="Filtrar por cualquier ciudad"
+              >
+              <button type="button" id="resultados-city-clear" class="search-clear-btn filter-city-clear" aria-label="Ver todas las ciudades">×</button>
+              <button type="submit" class="filter-city-apply-btn">Aplicar</button>
+            </form>
+            <div id="resultados-city-chips" class="chips-scroll-row filter-chips-inline">
+              <!-- Renderizado dinámicamente desde Supabase -->
+            </div>
           </div>
         </div>
         <div class="filter-row">
@@ -257,7 +350,15 @@
       
       <!-- Portada de la Galería con Navegación Flotante -->
       <section class="gallery-cover-hero">
-        <img id="ficha-cover-img" src="" alt="Portada de la galería">
+        <img id="ficha-cover-img" src="" alt="Portada del espacio" onerror="manejarErrorImagen(this);">
+        <div id="ficha-cover-placeholder" class="media-placeholder media-placeholder-hero" style="display: none;">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+          <span id="ficha-placeholder-label" class="media-placeholder-text">Imagen no disponible</span>
+        </div>
         <div class="gallery-cover-floating-nav">
           <button id="ficha-back-btn" class="floating-circle-btn" onclick="volverAResultados();" aria-label="Volver a Resultados">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -877,20 +978,26 @@
           </div>
         </section>
 
+        <!-- Alertas activas (Figma 225:96 · Conectado al módulo de Fase 5) -->
         <section class="account-section-block">
           <div class="account-section-header">
             <h2 class="account-section-title">Alertas activas</h2>
-            <span class="account-section-count">Fase 5</span>
+            <span id="perfil-alertas-count" class="account-section-count">0</span>
           </div>
-          <div class="account-list-item account-list-item-muted">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            </svg>
-            <div>
-              <div class="account-list-title">Avisos por ciudad y disciplina</div>
-              <div class="account-list-sub">Las notificaciones persistentes se implementarán en la siguiente fase.</div>
-            </div>
+          <div id="perfil-alertas-lista" class="account-alerts-list">
+            <button type="button" class="account-collection-link" data-alertas-trigger>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+              <div class="account-collection-meta">
+                <div class="account-list-title">Gestionar alertas personalizadas</div>
+                <div class="account-list-sub">Configura avisos por ciudad, disciplina y tipo de oportunidad.</div>
+              </div>
+              <svg class="account-collection-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
           </div>
         </section>
 
@@ -936,6 +1043,98 @@
 
       <section id="guardados-contenido" class="guardados-container">
         <!-- Renderizado dinámicamente según estado real: cargando, sin sesión, error, vacío o lista -->
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         PANTALLA 9: ALERTAS PERSONALIZADAS (FASE 5 · Frontend preparado para Supabase)
+         ====================================================================== -->
+    <main id="screen-alertas" class="screen-view account-screen">
+      <nav class="account-topbar" aria-label="Navegación de alertas">
+        <a href="#inicio" class="auth-brand-logo" aria-label="adArtem Inicio">adArtem</a>
+        <button type="button" class="account-back-inicio" id="alertas-back-btn" aria-label="Volver a Inicio">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>Inicio</span>
+        </button>
+      </nav>
+
+      <section class="alertas-header">
+        <div class="alertas-header-top">
+          <h1 class="account-heading">Alertas</h1>
+          <button type="button" id="alertas-btn-nueva" class="btn btn-primary btn-sm" style="display: none;">
+            + Nueva alerta
+          </button>
+        </div>
+        <p class="guardados-subtitle">Configura avisos por ciudad, disciplina artística y tipo de oportunidad.</p>
+      </section>
+
+      <div id="alertas-backend-notice" class="guardados-schema-note" style="display: none;"></div>
+      <div id="alertas-feedback" class="auth-notice alertas-feedback-box" role="status" style="display: none;"></div>
+
+      <!-- Formulario de creación / edición de alerta -->
+      <section id="alertas-form-card" class="alerta-form-wrapper" style="display: none;">
+        <div class="alerta-form-card">
+          <div class="alerta-form-header">
+            <h2 id="alerta-form-title" class="alerta-form-title">Nueva alerta</h2>
+            <button type="button" id="alerta-form-close-btn" class="modal-close-btn" aria-label="Cerrar formulario de alerta">×</button>
+          </div>
+
+          <form id="alerta-form" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="alerta-ciudad" class="form-label">Ciudad o ubicación</label>
+              <select id="alerta-ciudad" class="form-input form-select" required>
+                <!-- Opciones renderizadas dinámicamente desde el catálogo real -->
+              </select>
+              <span id="alerta-ciudad-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="alerta-disciplina" class="form-label">Disciplina artística</label>
+              <select id="alerta-disciplina" class="form-input form-select" required>
+                <!-- Opciones renderizadas dinámicamente desde public.disciplinas -->
+              </select>
+              <span id="alerta-disciplina-error" class="form-field-error"></span>
+            </div>
+
+            <div class="form-field">
+              <span class="form-label">Tipo de oportunidad</span>
+              <div id="alerta-tipos-list" class="prefs-checkbox-list prefs-checkbox-list-compact">
+                <label class="prefs-checkbox-row">
+                  <input type="checkbox" class="auth-checkbox" name="alerta-tipo" value="galeria" checked>
+                  <span>Galerías</span>
+                </label>
+                <label class="prefs-checkbox-row">
+                  <input type="checkbox" class="auth-checkbox" name="alerta-tipo" value="convocatoria" checked>
+                  <span>Convocatorias</span>
+                </label>
+                <label class="prefs-checkbox-row">
+                  <input type="checkbox" class="auth-checkbox" name="alerta-tipo" value="espacio-cultural" checked>
+                  <span>Espacios culturales</span>
+                </label>
+              </div>
+              <span id="alerta-tipos-error" class="form-field-error"></span>
+            </div>
+
+            <div class="auth-actions-row">
+              <button type="button" id="alerta-form-cancel-btn" class="btn btn-secondary auth-btn-pill">Cancelar</button>
+              <button type="submit" id="alerta-form-submit-btn" class="btn btn-primary auth-btn-pill">
+                <span class="btn-label">Guardar alerta</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="guardados-meta-bar" id="alertas-meta-bar" style="display: none;">
+        <span id="alertas-contador-texto"></span>
+        <span id="alertas-origen-badge" class="badge badge-green" style="font-size: 11px;">● Supabase</span>
+      </section>
+
+      <section id="alertas-contenido" class="guardados-container">
+        <!-- Renderizado dinámicamente: sin sesión, cargando, error, sin alertas o lista -->
       </section>
     </main>
 

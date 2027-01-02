@@ -1,0 +1,33 @@
+{
+  "project_ref": "wdpuqylvtntkbbphfjxi",
+  "captured_at": "2027-01-02T02:19:00+01:00",
+  "purpose": "Copia de seguridad independiente previa a limpieza controlada y migracion_fase3_auth.sql",
+  "public_perfiles": [
+    {
+      "id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "nombre_completo": "Lucía Sanchis Valls",
+      "email": "lucia.sanchis@ejemplo.art",
+      "biografia": "Escultora emergente centrada en materiales reciclados y cerámica.",
+      "ciudad_residencia": "Valencia",
+      "created_at": "2026-11-14 15:21:48.201191+00"
+    },
+    {
+      "id": "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22",
+      "nombre_completo": "Marcos Albiol Gil",
+      "email": "marcos.albiol@ejemplo.art",
+      "biografia": "Ilustrador y artista gráfico con enfoque en narrativa visual contemporánea.",
+      "ciudad_residencia": "Madrid",
+      "created_at": "2026-11-14 15:21:48.201191+00"
+    }
+  ],
+  "public_guardados": [
+    {
+      "id": "7296877f-9719-4d8b-9cbf-a4cccaeccd88",
+      "usuario_id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "espacio_id": "e1111111-1111-1111-1111-111111111111",
+      "nombre_coleccion": "Galerías Valencia para 2027",
+      "created_at": "2026-11-14 15:21:48.201191+00",
+      "espacio_nombre": "Galería Prisma Contemporáneo"
+    }
+  ]
+}

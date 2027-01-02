@@ -2792,10 +2792,12 @@ async function cargarPerfilUsuario(user) {
     // Respaldo: si el trigger on_auth_user_created aún no está instalado, crear fila propia al primer login
     if (!perfilActual) {
       const meta = user.user_metadata || {};
+      const emailSeguro = (user.email || '').trim() || `${user.id}@adartem.local`;
+      const nombreSeguro = (meta.nombre_completo || '').trim() || (emailSeguro.includes('@') ? emailSeguro.split('@')[0] : 'Artista adArtem');
       const nuevoPerfil = {
         id: user.id,
-        email: user.email || null,
-        nombre_completo: (meta.nombre_completo || '').trim() || null,
+        email: emailSeguro,
+        nombre_completo: nombreSeguro,
         ciudad_residencia: (meta.ciudad_residencia || '').trim() || null,
         biografia: (meta.biografia || '').trim() || null
       };
@@ -2858,9 +2860,10 @@ async function sincronizarDisciplinasPerfil(perfilId, idsDeseadosSet) {
     return { ok: false, pendienteMigracion: true };
   }
 
-  const actuales = AppState.perfilDisciplinasIds || new Set();
-  const aInsertar = [...idsDeseadosSet].filter(id => !actuales.has(id));
-  const aEliminar = [...actuales].filter(id => !idsDeseadosSet.has(id));
+  const deseados = new Set([...(idsDeseadosSet || [])].map(String));
+  const actuales = new Set([...(AppState.perfilDisciplinasIds || [])].map(String));
+  const aInsertar = [...deseados].filter(id => !actuales.has(id));
+  const aEliminar = [...actuales].filter(id => !deseados.has(id));
 
   if (aEliminar.length > 0) {
     const { error: errDel } = await AppState.supabaseClient
@@ -2875,11 +2878,14 @@ async function sincronizarDisciplinasPerfil(perfilId, idsDeseadosSet) {
     const filas = aInsertar.map(disciplina_id => ({ perfil_id: perfilId, disciplina_id }));
     const { error: errIns } = await AppState.supabaseClient
       .from('perfiles_disciplinas')
-      .insert(filas);
-    if (errIns) return { ok: false, error: errIns };
+      .upsert(filas, { onConflict: 'perfil_id,disciplina_id', ignoreDuplicates: true });
+    if (errIns) {
+      await cargarDisciplinasPerfil(perfilId);
+      return { ok: false, error: errIns };
+    }
   }
 
-  AppState.perfilDisciplinasIds = new Set(idsDeseadosSet);
+  await cargarDisciplinasPerfil(perfilId);
   return { ok: true };
 }
 
@@ -3053,9 +3059,10 @@ function poblarFormularioPerfil() {
   if (inputBio) inputBio.value = bio;
   if (inputEmail) inputEmail.value = email;
 
+  // Pasar copia independiente para no mutar AppState.perfilDisciplinasIds antes de guardar en Supabase
   renderizarCheckboxesDisciplina(
     document.getElementById('perfil-disciplinas-list'),
-    AppState.perfilDisciplinasIds
+    new Set(AppState.perfilDisciplinasIds)
   );
 
   const notaDisc = document.getElementById('perfil-disciplinas-note');
@@ -3475,12 +3482,13 @@ async function manejarGuardarPerfil(e) {
   establecerCargaBoton('perfil-save-btn', true, 'Guardando...', 'Guardar cambios');
 
   try {
+    const emailSeguro = (AppState.user.email || '').trim() || (AppState.perfil && AppState.perfil.email) || `${AppState.user.id}@adartem.local`;
     const { data, error } = await AppState.supabaseClient
       .from('perfiles')
       .upsert(
         {
           id: AppState.user.id,
-          email: AppState.user.email || null,
+          email: emailSeguro,
           nombre_completo: nombre,
           ciudad_residencia: ciudad || null,
           biografia: bio || null
@@ -3497,8 +3505,14 @@ async function manejarGuardarPerfil(e) {
 
     AppState.perfil = data;
     let avisoDisciplinas = '';
+    const checkboxesPerfil = document.querySelectorAll('#perfil-disciplinas-list input[data-disc-id]:checked');
+    const idsDisciplinasSeleccionadas = new Set(
+      [...checkboxesPerfil]
+        .map(cb => cb.getAttribute('data-disc-id'))
+        .filter(Boolean)
+    );
     if (AppState.perfilDisciplinasDisponible) {
-      const resDisc = await sincronizarDisciplinasPerfil(AppState.user.id, AppState.perfilDisciplinasIds);
+      const resDisc = await sincronizarDisciplinasPerfil(AppState.user.id, idsDisciplinasSeleccionadas);
       if (!resDisc.ok && !resDisc.pendienteMigracion) {
         avisoDisciplinas = ' (no se pudieron sincronizar las disciplinas).';
       }

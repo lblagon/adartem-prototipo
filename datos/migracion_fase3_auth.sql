@@ -111,8 +111,12 @@ BEGIN
   INSERT INTO public.perfiles (id, email, nombre_completo, ciudad_residencia, biografia)
   VALUES (
     NEW.id,
-    NEW.email,
-    NULLIF(btrim(COALESCE(NEW.raw_user_meta_data ->> 'nombre_completo', '')), ''),
+    COALESCE(NEW.email, ''),
+    COALESCE(
+      NULLIF(btrim(COALESCE(NEW.raw_user_meta_data ->> 'nombre_completo', '')), ''),
+      NULLIF(split_part(COALESCE(NEW.email, ''), '@', 1), ''),
+      'Artista'
+    ),
     NULLIF(btrim(COALESCE(NEW.raw_user_meta_data ->> 'ciudad_residencia', '')), ''),
     NULLIF(btrim(COALESCE(NEW.raw_user_meta_data ->> 'biografia', '')), '')
   )

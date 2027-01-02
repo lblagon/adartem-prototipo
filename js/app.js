@@ -1144,8 +1144,8 @@ function renderizarPantallaInicio() {
   if (authView) authView.style.display = autenticado ? 'flex' : 'none';
 
   if (!autenticado) {
-    if (heroTitle) heroTitle.textContent = 'Encuentra dónde vender y exponer tu arte cerca de ti';
-    if (heroSubtitle) heroSubtitle.textContent = 'Descubre galerías, convocatorias y espacios culturales en toda España sin necesidad de registrarte.';
+    if (heroTitle) heroTitle.textContent = 'Encuentra oportunidades artísticas cerca de ti.';
+    if (heroSubtitle) heroSubtitle.textContent = 'Explora galerías, convocatorias y espacios culturales en toda España sin necesidad de registrarte.';
     renderizarInicioInvitado();
     return;
   }
@@ -1163,6 +1163,7 @@ function renderizarPantallaInicio() {
   }
 
   renderizarBannerPreferenciasInicio();
+  actualizarAccesosDirectosInicio();
 
   // Render chips de disciplinas reales desde public.disciplinas
   renderizarChipsDisciplina(
@@ -1240,9 +1241,21 @@ function renderizarPantallaInicio() {
     return;
   }
 
-  const destacados = espaciosCiudad.slice(0, 2);
+  const destacados = espaciosCiudad.slice(0, 3);
   contenedorOportunidades.innerHTML = destacados.map(espacio => crearTarjetaHTML(espacio)).join('');
   activarEventosTarjetas(contenedorOportunidades);
+}
+
+function actualizarAccesosDirectosInicio() {
+  const guardadosEl = document.getElementById('inicio-shortcut-guardados-count');
+  const alertasEl = document.getElementById('inicio-shortcut-alertas-count');
+  if (guardadosEl) {
+    guardadosEl.textContent = String(AppState.user ? (AppState.guardados || []).length : 0);
+  }
+  if (alertasEl) {
+    const activas = AppState.user ? (AppState.alertas || []).filter(a => a.activa).length : 0;
+    alertasEl.textContent = String(activas);
+  }
 }
 
 function renderizarInicioInvitado() {
@@ -1333,18 +1346,23 @@ function renderizarBannerPreferenciasInicio() {
     return;
   }
 
-  const partes = [];
-  if (ciudadPerfil) partes.push(`Ciudad: ${ciudadPerfil}`);
-  if (discIds.length > 0) {
-    partes.push(`Disciplinas: ${discIds.map(id => obtenerNombreDisciplinaPorId(id)).join(', ')}`);
+  const pills = [];
+  if (ciudadPerfil) {
+    pills.push(`<span class="badge badge-subtle">${escaparHTML(ciudadPerfil)}</span>`);
   }
+  discIds.forEach(id => {
+    pills.push(`<span class="badge badge-subtle">${escaparHTML(obtenerNombreDisciplinaPorId(id))}</span>`);
+  });
 
   banner.innerHTML = `
     <div class="inicio-prefs-copy">
-      <div class="inicio-prefs-title">Tus preferencias activas</div>
-      <div class="inicio-prefs-desc">${escaparHTML(partes.join(' · '))}</div>
+      <div class="inicio-prefs-title">Tus preferencias del perfil</div>
+      <div class="inicio-prefs-chips">${pills.join('')}</div>
     </div>
-    <button type="button" id="inicio-btn-usar-prefs" class="btn btn-primary btn-sm">Ver para mí</button>
+    <div class="inicio-prefs-actions">
+      <a href="#perfil" class="inicio-inline-link">Editar</a>
+      <button type="button" id="inicio-btn-usar-prefs" class="btn btn-primary btn-sm">Ver para mí</button>
+    </div>
   `;
 
   document.getElementById('inicio-btn-usar-prefs')?.addEventListener('click', () => {
@@ -4129,6 +4147,7 @@ function actualizarBadgesGuardados() {
   if (cGal) cGal.textContent = `${conteos.galerias} ${conteos.galerias === 1 ? 'galería' : 'galerías'}`;
   if (cConv) cConv.textContent = `${conteos.convocatorias} ${conteos.convocatorias === 1 ? 'convocatoria' : 'convocatorias'}`;
   if (cEsp) cEsp.textContent = `${conteos['espacios-culturales']} ${conteos['espacios-culturales'] === 1 ? 'espacio' : 'espacios'}`;
+  actualizarAccesosDirectosInicio();
 }
 
 function sincronizarBotonesGuardado() {
@@ -5277,6 +5296,7 @@ function actualizarBadgesAlertas() {
       el.style.display = 'none';
     }
   });
+  actualizarAccesosDirectosInicio();
 }
 
 function configurarEventosAlertas() {

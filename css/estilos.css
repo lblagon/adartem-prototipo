@@ -300,56 +300,68 @@ html, body {
    PANTALLA 1: INICIO
    -------------------------------------------------------------------------- */
 .inicio-header {
-  padding: 12px 20px 16px;
+  padding: 14px 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  background-color: rgba(237, 233, 223, 0.45);
+  border-bottom: 1px solid rgba(213, 210, 201, 0.75);
 }
 
 .user-account-btn {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: none;
-  border: none;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-pill);
+  padding: 3px 12px 3px 3px;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-main);
   cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.user-account-btn:hover {
+  border-color: #000000;
 }
 
 .user-avatar-circle {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background-color: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-main);
 }
 
 .inicio-hero {
-  padding: 4px 20px 16px;
+  padding: 18px 20px 14px;
 }
 
 .inicio-hero h1 {
   font-family: var(--font-serif-hero);
   font-size: 30px;
   font-weight: 400;
-  line-height: 1.15;
+  line-height: 1.13;
   color: #000000;
   margin-bottom: 8px;
+  max-width: 680px;
 }
 
 .inicio-hero p {
   color: var(--text-muted);
   font-size: 14px;
   line-height: 1.45;
+  max-width: 640px;
 }
 
 /* Buscador de Inicio */
@@ -427,6 +439,12 @@ html, body {
 /* Métricas de Actividad Reciente */
 .activity-section {
   padding: 16px 20px;
+}
+
+.activity-section .section-title-row {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .section-title-row {
@@ -2858,6 +2876,77 @@ html, body {
   line-height: 1.35;
 }
 
+.inicio-prefs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.inicio-prefs-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.inicio-auth-shortcuts {
+  margin: 0 20px 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inicio-shortcut-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.inicio-shortcut-card:hover {
+  transform: translateY(-1px);
+  border-color: #000000;
+}
+
+.inicio-shortcut-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-color: var(--bg-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #000000;
+  flex-shrink: 0;
+}
+
+.inicio-shortcut-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inicio-shortcut-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #000000;
+  line-height: 1.25;
+}
+
+.inicio-shortcut-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
 /* Filtro de ciudad libre en Resultados */
 .filter-row-city {
   align-items: flex-start;
@@ -2995,7 +3084,8 @@ html, body {
     padding-right: 16px;
   }
 
-  .inicio-prefs-banner {
+  .inicio-prefs-banner,
+  .inicio-auth-shortcuts {
     margin-left: 16px;
     margin-right: 16px;
   }
@@ -3027,10 +3117,31 @@ html, body {
     overflow: hidden;
   }
 
+  .inicio-hero h1 {
+    font-size: 34px;
+  }
+
+  .inicio-search-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 12px 14px;
+  }
+
   .inicio-search-fields {
     display: grid;
-    grid-template-columns: 1fr 1.2fr;
+    grid-template-columns: 0.9fr 1.2fr;
     gap: 10px;
+    flex: 1 1 420px;
+  }
+
+  .inicio-search-actions {
+    flex: 0 0 auto;
+    justify-content: flex-end;
+  }
+
+  .inicio-search-actions .filter-select {
+    flex: 0 1 190px;
   }
 
   .opportunity-types-grid {
@@ -3041,6 +3152,30 @@ html, body {
   .opportunity-type-card {
     flex-direction: column;
     align-items: flex-start;
+    justify-content: space-between;
+    height: 100%;
+  }
+
+  .inicio-guest-cta-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 20px 24px;
+  }
+
+  .inicio-guest-cta-copy {
+    max-width: 560px;
+  }
+
+  .inicio-guest-cta-actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
+
+  .inicio-guest-cta-actions .btn {
+    flex: 0 0 auto;
+    min-width: 164px;
   }
 
   .spaces-cards-list,
